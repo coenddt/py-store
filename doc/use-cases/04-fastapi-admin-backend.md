@@ -20,49 +20,62 @@ from py_store import init, store
 
 app = FastAPI()
 
+
 @app.on_event("startup")
 async def startup():
     await init({"default": mongo_db})
-    store.register({
-        "name": "Article",
-        "collection": "articles",
-        "idPrefix": "AR",
-        "timestamps": True,
-        "fields": {
-            "_id": "string",
-            "title": {"type": "string", "default": ""},
-            "body": {"type": "string", "default": ""},
-            "status": {"type": "string", "default": "draft"},
-            "authorId": {"type": "string", "default": ""},
-        },
-        "computes": {
-            "titleUpper": {"type": "string", "depends": ["title"],
-                           "fn": lambda d: d["title"].upper()},
-        },
-        # schema-level role whitelists; `creator` is resolved per document
-        "read": ["editor", "viewer", "creator"],
-        "write": ["editor", "creator"],
-        "indexes": [{"keys": {"status": 1, "createdAt": -1}}],
-    })
+    store.register(
+        {
+            "name": "Article",
+            "collection": "articles",
+            "idPrefix": "AR",
+            "timestamps": True,
+            "fields": {
+                "_id": "string",
+                "title": {"type": "string", "default": ""},
+                "body": {"type": "string", "default": ""},
+                "status": {"type": "string", "default": "draft"},
+                "authorId": {"type": "string", "default": ""},
+            },
+            "computes": {
+                "titleUpper": {
+                    "type": "string",
+                    "depends": ["title"],
+                    "fn": lambda d: d["title"].upper(),
+                },
+            },
+            # schema-level role whitelists; `creator` is resolved per document
+            "read": ["editor", "viewer", "creator"],
+            "write": ["editor", "creator"],
+            "indexes": [{"keys": {"status": 1, "createdAt": -1}}],
+        }
+    )
+
 
 # One dependency sets the permission context for the whole request flow.
 async def current_user(request: Request) -> dict:
-    user = {"userId": request.headers["x-user-id"],
-            "roles": request.headers.getlist("x-role")}
-    store.set_context(user)            # roles drive schema/field whitelist checks
+    user = {
+        "userId": request.headers["x-user-id"],
+        "roles": request.headers.getlist("x-role"),
+    }
+    store.set_context(user)  # roles drive schema/field whitelist checks
     return user
 
+
 @app.get("/articles")
-async def list_articles(page: int = 0, page_size: int = 50,
-                        user: dict = Depends(current_user)):
+async def list_articles(
+    page: int = 0, page_size: int = 50, user: dict = Depends(current_user)
+):
     gql = "Article($condition:@c0,$sort:@s1) { _id, title, status, titleUpper }"
     params = {"c0": {}, "s1": {"createdAt": -1}, "page": page, "pageSize": page_size}
     return await store.query_with_count(gql, params)
     # -> {"items", "total", "hasMore", "page", "pageSize"}   (pageSize capped at 5000)
 
+
 @app.post("/articles")
 async def create_article(payload: dict, user: dict = Depends(current_user)):
     return await store.insert("Article", {**payload, "authorId": user["userId"]})
+
 
 @app.delete("/articles/{article_id}")
 async def delete_article(article_id: str, user: dict = Depends(current_user)):

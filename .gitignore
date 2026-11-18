@@ -12,3 +12,6 @@ __pycache__/
 /_config.yml
 /_site/
 /_site_src/
+
+# 本地工具 / 覆盖率产物（不进仓）
+.video_agent/

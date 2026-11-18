@@ -16,6 +16,7 @@ You are building an agent that answers natural-language questions over your prod
 ```python
 from py_store import init, store
 
+
 # A natural-language -> GQL layer (your own, or a skill such as `text-to-query`)
 # produces the GQL string and the params dict. This library compiles and plans them.
 def nl_to_gql(question: str) -> tuple[str, dict]:
@@ -25,20 +26,25 @@ def nl_to_gql(question: str) -> tuple[str, dict]:
         "{ status, n, total }",
         {
             "c0": {"status": {"$ne": "deleted"}},
-            "g0": {"by": ["status"],
-                   "agg": {"n": {"$count": "*"}, "total": {"$sum": "price"}}},
+            "g0": {
+                "by": ["status"],
+                "agg": {"n": {"$count": "*"}, "total": {"$sum": "price"}},
+            },
             "h0": {"n": {"$gt": 1}},
             "s0": {"total": -1},
             "l0": 20,
         },
     )
 
+
 # Take over the feedback channel first, so degraded paths are observable.
 events = []
 
+
 def sink(event):
-    events.append(event)              # or forward to your LLM loop / alerting
+    events.append(event)  # or forward to your LLM loop / alerting
     print("store feedback:", event)
+
 
 store.set_feedback_sink(sink)
 
@@ -59,7 +65,7 @@ rows = await store.query(gql, params)
 # 3) Degraded paths surface as feedback events, not silent partial results.
 for event in events:
     if event.get("code") in ("federation_degraded", "sql_pushdown_unsupported"):
-        ...                           # re-plan, degrade gracefully, or tell the user
+        ...  # re-plan, degrade gracefully, or tell the user
 ```
 
 ## Pitfalls

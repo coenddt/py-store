@@ -18,16 +18,18 @@ from pymongo import AsyncMongoClient
 from py_store import init, store
 
 # The schema is backend-agnostic: register it once, then point init() at any backend.
-store.register({
-    "name": "OrderItem",
-    "collection": "order_items",
-    "fields": {
-        "_id": "string",
-        "orderId": {"type": "string", "default": ""},
-        "sku": {"type": "string", "default": ""},
-        "qty": {"type": "int", "default": 1},
-    },
-})
+store.register(
+    {
+        "name": "OrderItem",
+        "collection": "order_items",
+        "fields": {
+            "_id": "string",
+            "orderId": {"type": "string", "default": ""},
+            "sku": {"type": "string", "default": ""},
+            "qty": {"type": "int", "default": 1},
+        },
+    }
+)
 
 order_schema = {
     "name": "Order",
@@ -40,8 +42,12 @@ order_schema = {
         "status": {"type": "string", "default": "open"},
     },
     "relations": {
-        "items": {"model": "OrderItem", "type": "many",
-                  "localField": "_id", "foreignField": "orderId"},
+        "items": {
+            "model": "OrderItem",
+            "type": "many",
+            "localField": "_id",
+            "foreignField": "orderId",
+        },
     },
     "computes": {
         "itemCount": {"type": "int", "agg": {"$count": "items"}},
@@ -60,7 +66,7 @@ mongo_rows = await store.query(GQL, PARAMS)
 
 # --- Phase 2: PostgreSQL — same schema, same GQL, only the datasource changes ---
 await init({"default": {"kind": "postgres", "exec": exec}})
-pg_rows = await store.query(GQL, PARAMS)          # parameterized SQL + JOIN
+pg_rows = await store.query(GQL, PARAMS)  # parameterized SQL + JOIN
 
 # Optionally align against an existing physical database first.
 # sync_schema only READS structure: introspect -> merge overlay -> register.
@@ -68,7 +74,7 @@ pg_rows = await store.query(GQL, PARAMS)          # parameterized SQL + JOIN
 #                        datasource=None, namespace=None, register_defs=True)
 defs = await store.sync_schema(
     "postgres",
-    driver,                  # prefer a read-only account
+    driver,  # prefer a read-only account
     overlay=[order_schema],  # local schemaJSON merged on top (permissions / computes)
 )
 ```

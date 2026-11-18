@@ -6,7 +6,7 @@
 
 ```python
 def order_total(item, ctx=None):
-    return int(item.get('qty', 0)) * int(item.get('price', 0))
+    return int(item.get("qty", 0)) * int(item.get("price", 0))
 
 
 FNS = {"order_total": order_total}

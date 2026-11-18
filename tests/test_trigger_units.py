@@ -36,7 +36,7 @@ def test_set_trigger_fn_rejects_non_callable():
 
 def test_assert_fns_covered_missing_raises():
     defns = [{"triggers": {"insert": [{"fnRef": "mod.gone"}]}}]
-    with pytest.raises(RuntimeError, match="ERR_TRIGGER_FN_MISSING.*mod\\.gone"):
+    with pytest.raises(RuntimeError, match=r"ERR_TRIGGER_FN_MISSING.*mod\.gone"):
         T.assert_trigger_fns_covered(defns)
 
 

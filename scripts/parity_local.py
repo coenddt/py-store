@@ -142,6 +142,7 @@ async def step(op, dir_path):
     if kind == "txCommit":
 
         async def _commit():
+            """S12-txCommit 事务体：insert 后返回全表 count"""
             await store.insert(op["model"], op["doc"])
             return await store.count(op["model"], None)
 
@@ -150,6 +151,7 @@ async def step(op, dir_path):
         try:
 
             async def _fail():
+                """S12-txRollback 事务体：insert 后抛 parity-rollback 触发回滚"""
                 await store.insert(op["model"], op["doc"])
                 raise RuntimeError("parity-rollback")
 
@@ -162,6 +164,7 @@ async def step(op, dir_path):
 
 
 async def run():
+    """主流程：临时目录建本地数据源、注册 schema、灌种子、顺序执行全部 op，输出一行 JSON 后清理目录"""
     dir_path = tempfile.mkdtemp(prefix="local-parity-")
     try:
         permission.set_context(None)
@@ -183,6 +186,7 @@ async def run():
 
 
 def main():
+    """CLI 入口：跑 run()；异常时输出 ERR: 前缀并以退出码 1 结束"""
     try:
         asyncio.run(run())
     except Exception as e:

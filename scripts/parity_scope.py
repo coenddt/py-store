@@ -122,6 +122,7 @@ def _outcome(fn):
 
 
 def _ctx(fx, name):
+    """按 name 从 fixture 取 ctx 值；未声明则 KeyError（fail-loud）"""
     for c in fx["contexts"]:
         if c["name"] == name:
             return c["value"]
@@ -158,6 +159,7 @@ def _derive(view_def):
 
 
 def main():
+    """对拍入口：base 快照 + 各视图作用域内快照 + 非法视图拒绝结果 + 复原后 base 快照，输出一行规范化 JSON"""
     if not hasattr(schema.core, "with_policy"):
         sys.stdout.write("ERR: 当前 core 绑定无 with_policy（开发期须 LOCAL_CORE=1）\n")
         return

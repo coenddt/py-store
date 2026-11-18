@@ -33,25 +33,32 @@ from pymongo import AsyncMongoClient
 from py_store import init, store
 
 client = AsyncMongoClient("mongodb://localhost:27017")
-await init(client["mydb"])            # 幂等创建已注册 schema 的索引（仅 Mongo 源）
+await init(client["mydb"])  # 幂等创建已注册 schema 的索引（仅 Mongo 源）
 
-store.register({
-    "name": "Post",
-    "collection": "posts",
-    "idPrefix": "PT",
-    "fields": {
-        "title": {"type": "string", "default": ""},
-        "status": {"type": "string", "default": "draft"},
-        "tags": {"type": "array", "default": []},
-    },
-    "computes": {
-        "statusLabel": {"type": "string", "depends": ["status"],
-                        "fn": lambda doc: doc["status"].upper()},
-    },
-    "indexes": [{"keys": {"status": 1, "createdAt": -1}}],
-})
+store.register(
+    {
+        "name": "Post",
+        "collection": "posts",
+        "idPrefix": "PT",
+        "fields": {
+            "title": {"type": "string", "default": ""},
+            "status": {"type": "string", "default": "draft"},
+            "tags": {"type": "array", "default": []},
+        },
+        "computes": {
+            "statusLabel": {
+                "type": "string",
+                "depends": ["status"],
+                "fn": lambda doc: doc["status"].upper(),
+            },
+        },
+        "indexes": [{"keys": {"status": 1, "createdAt": -1}}],
+    }
+)
 
-doc = await store.insert("Post", {"title": "Hello"})   # 写入只存用户数据，默认值在读取时补
+doc = await store.insert(
+    "Post", {"title": "Hello"}
+)  # 写入只存用户数据，默认值在读取时补
 
 items = await store.query(
     "Post($condition:@c0,$sort:@s1,$limit:@l) { title, status, statusLabel }",
@@ -64,9 +71,18 @@ SQL 后端连接用执行器描述符：
 ```python
 from py_store import init, store, executors
 
-await init({"default": mongo_db, "pg_a": executors.create_connection("postgres", pg_pool)})
-store.register({"name": "Order", "collection": "orders", "datasource": "pg_a",
-                "namespace": "public", "fields": {"amount": {"type": "float"}}})
+await init(
+    {"default": mongo_db, "pg_a": executors.create_connection("postgres", pg_pool)}
+)
+store.register(
+    {
+        "name": "Order",
+        "collection": "orders",
+        "datasource": "pg_a",
+        "namespace": "public",
+        "fields": {"amount": {"type": "float"}},
+    }
+)
 ```
 
 ## 4. 核心 API 清单（逐条标注来源，均**真实存在**）

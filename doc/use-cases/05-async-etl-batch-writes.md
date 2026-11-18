@@ -20,31 +20,36 @@ from py_store import init, store
 from py_store import executors
 
 # Read side ("oltp") and write side ("dwh"); each may be SQL or Mongo.
-await init({
-    "oltp": executors.create_connection("postgres", oltp_pool),
-    "dwh": executors.create_connection("postgres", dwh_pool),
-})
+await init(
+    {
+        "oltp": executors.create_connection("postgres", oltp_pool),
+        "dwh": executors.create_connection("postgres", dwh_pool),
+    }
+)
 
 # One definition of the written shape. The unique index on the natural key is
 # what makes `mutation` upsert instead of duplicate on a re-run.
-store.register({
-    "name": "Order",
-    "collection": "orders",
-    "idPrefix": "OD",
-    "datasource": "dwh",
-    "namespace": "analytics",
-    "fields": {
-        "_id": "string",
-        "externalId": {"type": "string", "default": ""},
-        "customerId": {"type": "string", "default": ""},
-        "amount": {"type": "float", "default": 0},
-        "status": {"type": "string", "default": "open"},
-    },
-    "indexes": [{"keys": {"externalId": 1}, "options": {"unique": True}}],
-})
+store.register(
+    {
+        "name": "Order",
+        "collection": "orders",
+        "idPrefix": "OD",
+        "datasource": "dwh",
+        "namespace": "analytics",
+        "fields": {
+            "_id": "string",
+            "externalId": {"type": "string", "default": ""},
+            "customerId": {"type": "string", "default": ""},
+            "amount": {"type": "float", "default": 0},
+            "status": {"type": "string", "default": "open"},
+        },
+        "indexes": [{"keys": {"externalId": 1}, "options": {"unique": True}}],
+    }
+)
 
 GQL = "Order($condition:@c0,$sort:@s0){ _id, externalId, customerId, amount, status }"
 PAGE, CHUNK = 1000, 250
+
 
 async def run_etl():
     page = 0
@@ -53,7 +58,12 @@ async def run_etl():
         # without touching the schema's registered binding.
         res = await store.query_with_count(
             GQL,
-            {"c0": {"status": "open"}, "s0": {"_id": 1}, "page": page, "pageSize": PAGE},
+            {
+                "c0": {"status": "open"},
+                "s0": {"_id": 1},
+                "page": page,
+                "pageSize": PAGE,
+            },
             {"source": "oltp", "namespace": "public"},
         )
         rows = res["items"]
@@ -61,9 +71,16 @@ async def run_etl():
             return
 
         for start in range(0, len(rows), CHUNK):
-            chunk = rows[start:start + CHUNK]
-            payload = [{"externalId": r["externalId"], "customerId": r["customerId"],
-                        "amount": r["amount"], "status": r["status"]} for r in chunk]
+            chunk = rows[start : start + CHUNK]
+            payload = [
+                {
+                    "externalId": r["externalId"],
+                    "customerId": r["customerId"],
+                    "amount": r["amount"],
+                    "status": r["status"],
+                }
+                for r in chunk
+            ]
             # Batch write; the job runs as an internal task (no request context).
             await store.run_as_internal(lambda p=payload: store.mutation("Order", p))
 

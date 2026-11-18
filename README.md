@@ -174,24 +174,29 @@ from pymongo import AsyncMongoClient
 from py_store import init, store
 
 client = AsyncMongoClient("mongodb://localhost:27017")
-await init(client["mydb"])   # 为已注册的 schema 幂等创建索引
+await init(client["mydb"])  # 为已注册的 schema 幂等创建索引
 
 # 注册一个 schema（纯 JSON）
-store.register({
-    "name": "Post",                  # GQL 中使用的模型名
-    "collection": "posts",           # 可选，默认取 name
-    "idPrefix": "PT",                # 字符串 _id：前缀 + base36 时间戳 + 随机串
-    "fields": {
-        "title": {"type": "string", "default": ""},
-        "status": {"type": "string", "default": "draft"},
-        "tags": {"type": "array", "default": []},
-    },
-    "computes": {
-        "statusLabel": {"type": "string", "depends": ["status"],
-                        "fn": lambda doc: doc["status"].upper()},
-    },
-    "indexes": [{"keys": {"status": 1, "createdAt": -1}}],
-})
+store.register(
+    {
+        "name": "Post",  # GQL 中使用的模型名
+        "collection": "posts",  # 可选，默认取 name
+        "idPrefix": "PT",  # 字符串 _id：前缀 + base36 时间戳 + 随机串
+        "fields": {
+            "title": {"type": "string", "default": ""},
+            "status": {"type": "string", "default": "draft"},
+            "tags": {"type": "array", "default": []},
+        },
+        "computes": {
+            "statusLabel": {
+                "type": "string",
+                "depends": ["status"],
+                "fn": lambda doc: doc["status"].upper(),
+            },
+        },
+        "indexes": [{"keys": {"status": 1, "createdAt": -1}}],
+    }
+)
 
 # 写入 —— 只存用户数据；默认值在读取时补齐
 doc = await store.insert("Post", {"title": "Hello"})
@@ -207,7 +212,9 @@ items = await store.query(
 
 ```python
 await init({"default": {"kind": "postgres", "exec": exec}})
-items = await store.query("Post($condition:@c0) { title, status }", {"c0": {"status": "draft"}})
+items = await store.query(
+    "Post($condition:@c0) { title, status }", {"c0": {"status": "draft"}}
+)
 ```
 
 ## 支持的后端
@@ -229,7 +236,7 @@ GQL 树形查询在每个后端各编译为一条原生查询（local 源除外 
 ```python
 from py_store import init, local
 
-await init({'default': local.connect({'dir': './data/store'})})
+await init({"default": local.connect({"dir": "./data/store"})})
 ```
 
 - **用法**：`local.connect({'dir': …})` 返回连接描述符（`kind: 'local'`），与 Mongo/SQL 连接一样传给 `await init()`。
@@ -280,7 +287,10 @@ rows = await store.query(
     "Course($condition:@c0,$group:@g0,$having:@h0,$sort:@s0,$limit:@l0){ status, n, total }",
     {
         "c0": {"status": {"$ne": "deleted"}},
-        "g0": {"by": ["status"], "agg": {"n": {"$count": "*"}, "total": {"$sum": "price"}}},
+        "g0": {
+            "by": ["status"],
+            "agg": {"n": {"$count": "*"}, "total": {"$sum": "price"}},
+        },
         "h0": {"n": {"$gt": 1}},
         "s0": {"total": -1},
         "l0": 20,
@@ -295,16 +305,21 @@ rows = await store.query(
 **关系聚合谓词（semi / anti-join）** —— 用关系上的聚合过滤父级，而不产生扇出：
 
 ```python
-await store.query("Product($condition:@c0,$sort:@s0){ _id, name }", {
-    "c0": {
-        "$and": [
-            {"status": "onSale"},
-            {"orders": {"$count": {"$gt": 3}}},                                   # 订单数 > 3
-            {"$not": {"orders": {"$sum": {"$of": "amount", "$gt": 10000}}}},      # 不是大户
-        ],
+await store.query(
+    "Product($condition:@c0,$sort:@s0){ _id, name }",
+    {
+        "c0": {
+            "$and": [
+                {"status": "onSale"},
+                {"orders": {"$count": {"$gt": 3}}},  # 订单数 > 3
+                {
+                    "$not": {"orders": {"$sum": {"$of": "amount", "$gt": 10000}}}
+                },  # 不是大户
+            ],
+        },
+        "s0": {"name": 1},
     },
-    "s0": {"name": 1},
-})
+)
 ```
 
 在 SQL 上翻译为 `EXISTS` / `NOT EXISTS`，在 MongoDB 上翻译为 `$lookup` + `$match`。
@@ -321,24 +336,30 @@ await store.query("Product($condition:@c0,$sort:@s0){ _id, name }", {
 ## 查询与写入 API
 
 ```python
-items  = await store.query(gql, params)              # list[dict]
-one    = await store.query_one(gql, params)          # dict | None
-page   = await store.query_with_count(gql, params)   # {'items','total','hasMore','page','pageSize'}（pageSize 上限 5000）
+items = await store.query(gql, params)  # list[dict]
+one = await store.query_one(gql, params)  # dict | None
+page = await store.query_with_count(
+    gql, params
+)  # {'items','total','hasMore','page','pageSize'}（pageSize 上限 5000）
 exists = await store.exists("Post", {"_id": pid})
-n      = await store.count("Post", {"status": "active"})
+n = await store.count("Post", {"status": "active"})
 
-doc    = await store.insert("Post", {...})           # 自动 _id / createdAt / updatedAt
-docs   = await store.insert_many("Post", [{...}, ...])
-await store.update("Post", {"_id": pid}, {"status": "live"})     # 普通字段 → $set
-await store.update("Post", {"_id": pid}, {"$inc": {"views": 1}}) # 以 '$' 开头的键作为操作符透传
+doc = await store.insert("Post", {...})  # 自动 _id / createdAt / updatedAt
+docs = await store.insert_many("Post", [{...}, ...])
+await store.update("Post", {"_id": pid}, {"status": "live"})  # 普通字段 → $set
+await store.update(
+    "Post", {"_id": pid}, {"$inc": {"views": 1}}
+)  # 以 '$' 开头的键作为操作符透传
 await store.update_many("Post", {"type": t}, {"status": "live"})
-r      = await store.remove("Post", {"_id": pid})    # 先归档到 <collection>_deleted
-await store.mutation("Post", {...})                  # 智能 upsert + 递归关系子文档
-await store.upsert("Post", {"code": "A1"}, {...})    # 显式条件 upsert（不做关系处理）
+r = await store.remove("Post", {"_id": pid})  # 先归档到 <collection>_deleted
+await store.mutation("Post", {...})  # 智能 upsert + 递归关系子文档
+await store.upsert("Post", {"code": "A1"}, {...})  # 显式条件 upsert（不做关系处理）
 
 # 注册门面：批量 / 注销（供插件 bootstrap 的接入与回滚）
-store.register_batch([{"defn": d1}, {"defn": d2}])   # 落点缺省时按 defn 推导；原子语义由 core 定
-store.unregister("Post")                             # 幂等：未知 schema 也成功；连带清理 PostDeleted
+store.register_batch(
+    [{"defn": d1}, {"defn": d2}]
+)  # 落点缺省时按 defn 推导；原子语义由 core 定
+store.unregister("Post")  # 幂等：未知 schema 也成功；连带清理 PostDeleted
 ```
 
 说明：
@@ -353,10 +374,15 @@ store.unregister("Post")                             # 幂等：未知 schema �
 ```python
 async def transfer():
     rows = await store.execute_raw(
-        "default", "SELECT * FROM accounts WHERE _id = ? FOR UPDATE", [acc_id])
+        "default", "SELECT * FROM accounts WHERE _id = ? FOR UPDATE", [acc_id]
+    )
     await store.execute_raw(
-        "default", "UPDATE accounts SET balance = ? WHERE _id = ?", [new_balance, acc_id],
-        is_write=True)
+        "default",
+        "UPDATE accounts SET balance = ? WHERE _id = ?",
+        [new_balance, acc_id],
+        is_write=True,
+    )
+
 
 await store.transaction("default", transfer)
 ```
@@ -388,7 +414,7 @@ async with store.session() as s:
 ### DDL 生成
 
 ```python
-sql = store.generate_ddl("mysql")                       # 所有已注册模型
+sql = store.generate_ddl("mysql")  # 所有已注册模型
 sql = store.generate_ddl("postgres", ["Course", "CourseDeleted"])
 ```
 
@@ -408,9 +434,12 @@ sql = store.generate_ddl("postgres", ["Course", "CourseDeleted"])
 
 ```python
 report = await store.migrate(
-    backend="postgres", source="default", defs={"Post": post_defn}, driver=pg_pool,
+    backend="postgres",
+    source="default",
+    defs={"Post": post_defn},
+    driver=pg_pool,
 )
-print(report["applied"], report["skipped"])   # 已生效的表 / 跳过原因（如 unchanged）
+print(report["applied"], report["skipped"])  # 已生效的表 / 跳过原因（如 unchanged）
 ```
 
 老库升级到新版本时，缺的内建列（`__present`、`createdAt` / `updatedAt`、归属键）会**先自动补列**
@@ -446,7 +475,7 @@ await init({"mongo_main": db, "pg_a": {"kind": "postgres", "exec": exec}})
 **多租户路由覆盖** —— 一份 schema 定义，N 个租户。任意查询/写入都接受 `{ "source", "database", "schema" }` 覆盖，在执行时重新定位命令（权限与计算列仍遵循结构 schema）：
 
 ```python
-await store.query('User($condition:@c0){...}', params, {"database": "tenant_42"})
+await store.query("User($condition:@c0){...}", params, {"database": "tenant_42"})
 await store.insert("Order", data, {"source": "pg_cluster", "schema": "tenant_7"})
 ```
 
@@ -472,11 +501,13 @@ await store.run_as_internal(lambda: store.remove("Post", {"_id": pid}))
 - 拒绝访问会抛出 `store.PermissionError`（带 `status = 403`）。
 
 ```python
-store.register({
-    "name": "AuditLog",
-    "fields": {"action": "string"},
-    "denyRead": True,          # 显式拒绝读：query / count / exists / lookup 全部读路径统一拒绝
-})
+store.register(
+    {
+        "name": "AuditLog",
+        "fields": {"action": "string"},
+        "denyRead": True,  # 显式拒绝读：query / count / exists / lookup 全部读路径统一拒绝
+    }
+)
 ```
 
 ### 失败安全模式（可选启用）
@@ -497,7 +528,14 @@ await store.run_as_internal(lambda: store.remove("Post", {"_id": pid}))
 降级 / 拒绝下推的路径绝不静默失败 —— 它们会发出结构化事件：
 
 ```python
-{type, code, layer, message, hint, ...}   # federation_degraded / sql_pushdown_unsupported / ...
+{
+    type,
+    code,
+    layer,
+    message,
+    hint,
+    ...,
+}  # federation_degraded / sql_pushdown_unsupported / ...
 ```
 
 - 默认 sink 打印到 stderr；宿主（例如 AI 数据问答服务）可接管以实现自动反馈闭环：
@@ -515,31 +553,51 @@ store.set_feedback_sink(lambda event: log.warning("store feedback: %s", event))
     "name": "Order",
     "collection": "orders",
     "idPrefix": "OD",
-    "timestamps": True,                # True（毫秒，默认）| False | "ms" | "s"（秒）；自动维护 createdAt/updatedAt
+    "timestamps": True,  # True（毫秒，默认）| False | "ms" | "s"（秒）；自动维护 createdAt/updatedAt
     "fields": {
-        "_id": "string",                                        # 简写
+        "_id": "string",  # 简写
         "title": {"type": "string", "default": ""},
         "meta": {"type": "object", "default": {}, "fields": {...}},  # 嵌套对象字段
-        "bidders": {"type": "array", "default": []},            # 数组字段 —— 内联 agg 目标
+        "bidders": {"type": "array", "default": []},  # 数组字段 —— 内联 agg 目标
     },
     "relations": {
-        "items": {"model": "OrderItem", "type": "many",
-                  "localField": "_id", "foreignField": "orderId"},
+        "items": {
+            "model": "OrderItem",
+            "type": "many",
+            "localField": "_id",
+            "foreignField": "orderId",
+        },
     },
     "computes": {
-        "total": {"type": "float", "depends": ["amount"], "fn": lambda d: d["amount"] * 1.1},
-        "itemCount": {"type": "int", "agg": {"$count": "items"}},                 # 关系聚合
-        "biddersCount": {"type": "int", "depends": ["bidders"], "agg": {"$size": "bidders"}},
-        "maxBid": {"type": "float", "depends": ["bidders"], "agg": {"$max": "bidders.amount"}},
-        "bidderCount": {"type": "int", "depends": ["bidders"], "agg": {"$countDistinct": "bidders.bidderId"}},
+        "total": {
+            "type": "float",
+            "depends": ["amount"],
+            "fn": lambda d: d["amount"] * 1.1,
+        },
+        "itemCount": {"type": "int", "agg": {"$count": "items"}},  # 关系聚合
+        "biddersCount": {
+            "type": "int",
+            "depends": ["bidders"],
+            "agg": {"$size": "bidders"},
+        },
+        "maxBid": {
+            "type": "float",
+            "depends": ["bidders"],
+            "agg": {"$max": "bidders.amount"},
+        },
+        "bidderCount": {
+            "type": "int",
+            "depends": ["bidders"],
+            "agg": {"$countDistinct": "bidders.bidderId"},
+        },
     },
     "indexes": [
         {"keys": {"status": 1}},
         {"keys": {"code": 1}, "options": {"unique": True}},
     ],
-    "read": ["editor", "viewer"],      # 可选的 schema 级角色白名单
+    "read": ["editor", "viewer"],  # 可选的 schema 级角色白名单
     "write": ["editor"],
-    "ownerKey": "creatorId",           # 可选：`creator` 伪角色的归属键；缺省 "createdBy"，不得为 "_id"。授予 creator 时该键必须在 fields 中声明
+    "ownerKey": "creatorId",  # 可选：`creator` 伪角色的归属键；缺省 "createdBy"，不得为 "_id"。授予 creator 时该键必须在 fields 中声明
 }
 ```
 
@@ -607,18 +665,25 @@ Computed columns live at the schema top level, `computes: { <key>: { type, fn | 
 
 ```python
 {
-  'name': 'Artwork',
-  'collection': 'artworks',
-  'fields': {
-    'title': {'type': 'string', 'default': ''},
-    'caption': {'type': 'string', 'default': ''},
-    'embedding': {'type': 'vector', 'dim': 1024, 'metric': 'cosine'},  # 'cosine' | 'l2' | 'ip'
-    'embeddingHash': {'type': 'string', 'default': ''},                # 可选：回填摘要
-  },
-  'indexes': [
-    # 声明原生近似索引意图（pgvector / Atlas Search）
-    {'keys': {'embedding': 'vector'}, 'options': {'metric': 'cosine', 'method': 'hnsw'}},
-  ],
+    "name": "Artwork",
+    "collection": "artworks",
+    "fields": {
+        "title": {"type": "string", "default": ""},
+        "caption": {"type": "string", "default": ""},
+        "embedding": {
+            "type": "vector",
+            "dim": 1024,
+            "metric": "cosine",
+        },  # 'cosine' | 'l2' | 'ip'
+        "embeddingHash": {"type": "string", "default": ""},  # 可选：回填摘要
+    },
+    "indexes": [
+        # 声明原生近似索引意图（pgvector / Atlas Search）
+        {
+            "keys": {"embedding": "vector"},
+            "options": {"metric": "cosine", "method": "hnsw"},
+        },
+    ],
 }
 ```
 
@@ -635,8 +700,8 @@ Computed columns live at the schema top level, `computes: { <key>: { type, fn | 
 
 ```python
 rows = await store.query(
-    'Artwork($condition:@c){ _id, title, _score }',
-    {'c': {'embedding': {'$near': {'$vector': [0.12, -0.03], '$limit': 10}}}},
+    "Artwork($condition:@c){ _id, title, _score }",
+    {"c": {"embedding": {"$near": {"$vector": [0.12, -0.03], "$limit": 10}}}},
 )
 ```
 
@@ -713,10 +778,15 @@ schema 声明式触发链：写事件（`insert` / `update` / `remove`）由 Rus
 
 ```python
 async def _grant_points(args, ctx, host):
-    await host['store'].update('User', {'_id': args['userId']}, {'$inc': {'points': args['amount']}})
+    await host["store"].update(
+        "User", {"_id": args["userId"]}, {"$inc": {"points": args["amount"]}}
+    )
 
-store.set_trigger_fn('grantPoints', _grant_points)
-store.assert_trigger_fns_covered(defns)  # 启动期：声明的 fnRef 缺实现 ⇒ ERR_TRIGGER_FN_MISSING
+
+store.set_trigger_fn("grantPoints", _grant_points)
+store.assert_trigger_fns_covered(
+    defns
+)  # 启动期：声明的 fnRef 缺实现 ⇒ ERR_TRIGGER_FN_MISSING
 ```
 
 **执行语义**：
@@ -752,21 +822,47 @@ mutation 步骤序列机制的推广——线性步骤 + 步骤级 `when` 守卫
 ```python
 from py_store import workflow
 
-workflow.register({                       # 注册即静态校验；白名单外显式 Err（WORKFLOW_UNSUPPORTED）
-    'name': 'placeOrder',
-    'run': ['admin', 'ops'],              # 三级白名单 read/write/run（run 缺省回退 write）
-    'steps': [
-        {'op': 'query', 'as': 'inv',
-         'gql': 'Inventory($condition:@c0){_id, stock}',
-         'params': {'c0': {'productId': '{{input.productId}}', 'warehouse': '{{input.warehouse}}'}}},
-        {'op': 'fail', 'when': {'exists': '{{inv._id}}', 'is': None}, 'message': '库存记录不存在'},
-        {'op': 'fail', 'when': {'lt': '{{inv.stock}}', 'than': '{{input.qty}}'}, 'message': '库存不足'},
-        {'op': 'mutation', 'model': 'Inventory',
-         'data': {'_id': '{{inv._id}}', 'stock': '{{dec:{{inv.stock}},{{input.qty}}}}'}},
-    ],
-})
+workflow.register(
+    {  # 注册即静态校验；白名单外显式 Err（WORKFLOW_UNSUPPORTED）
+        "name": "placeOrder",
+        "run": ["admin", "ops"],  # 三级白名单 read/write/run（run 缺省回退 write）
+        "steps": [
+            {
+                "op": "query",
+                "as": "inv",
+                "gql": "Inventory($condition:@c0){_id, stock}",
+                "params": {
+                    "c0": {
+                        "productId": "{{input.productId}}",
+                        "warehouse": "{{input.warehouse}}",
+                    }
+                },
+            },
+            {
+                "op": "fail",
+                "when": {"exists": "{{inv._id}}", "is": None},
+                "message": "库存记录不存在",
+            },
+            {
+                "op": "fail",
+                "when": {"lt": "{{inv.stock}}", "than": "{{input.qty}}"},
+                "message": "库存不足",
+            },
+            {
+                "op": "mutation",
+                "model": "Inventory",
+                "data": {
+                    "_id": "{{inv._id}}",
+                    "stock": "{{dec:{{inv.stock}},{{input.qty}}}}",
+                },
+            },
+        ],
+    }
+)
 
-run = await workflow.run('placeOrder', {'productId': 'p1', 'warehouse': 'w1', 'qty': 30})
+run = await workflow.run(
+    "placeOrder", {"productId": "p1", "warehouse": "w1", "qty": 30}
+)
 # run['status'] ∈ succeeded | failed | rejected | drySucceeded | dryFailed
 # 统一契约：业务失败不抛错，错误在 run['error']（失败才有值；succeeded 态恒为 null）
 ```
@@ -817,16 +913,18 @@ from py_store import init, store
 
 await init(AsyncMongoClient("mongodb://localhost:27017")["mydb"])
 
-store.register({
-    "name": "Post",
-    "collection": "posts",
-    "idPrefix": "PT",
-    "fields": {
-        "title":  {"type": "string", "default": ""},
-        "status": {"type": "string", "default": "draft"},
-        "tags":   {"type": "array",  "default": []},
-    },
-})
+store.register(
+    {
+        "name": "Post",
+        "collection": "posts",
+        "idPrefix": "PT",
+        "fields": {
+            "title": {"type": "string", "default": ""},
+            "status": {"type": "string", "default": "draft"},
+            "tags": {"type": "array", "default": []},
+        },
+    }
+)
 
 await store.insert("Post", {"title": "Hello"})
 items = await store.query(
@@ -891,10 +989,16 @@ course = await store.query_one(
 **结果。** 一个文档，关系已挂载：
 
 ```python
-{"_id": "c1", "title": "Python入门",
- "category": {"_id": "cat2", "name": "后端"},
- "lessons": [{"_id": "l1", "title": "安装", "seq": 1}, {"_id": "l2", "title": "入门", "seq": 2}],
- "reviews": [{"_id": "r1", "score": 5}, {"_id": "r2", "score": 4}]}
+{
+    "_id": "c1",
+    "title": "Python入门",
+    "category": {"_id": "cat2", "name": "后端"},
+    "lessons": [
+        {"_id": "l1", "title": "安装", "seq": 1},
+        {"_id": "l2", "title": "入门", "seq": 2},
+    ],
+    "reviews": [{"_id": "r1", "score": 5}, {"_id": "r2", "score": 4}],
+}
 ```
 
 `one` 关系合并进父文档，`many` 关系成为列表（空时 `[]`，缺失的 `one` 为 `None`）。
@@ -906,13 +1010,20 @@ course = await store.query_one(
 **业务背景。** 在线学习笔记：学生只能读写自己的笔记，审计日志仅管理员可见，课程的 `secret` 字段仅管理员可读。你希望这在数据层强制，而不是在每个 handler 里重写一遍。
 
 ```python
-store.register({
-    "name": "StudyNote", "collection": "study_notes",
-    "read": ["creator", "admin"], "write": ["creator", "admin"],
-    "fields": {"_id": {"type": "string"}, "title": {"type": "string"},
-               "createdBy": {"type": "string"}},
-    "relations": {},
-})
+store.register(
+    {
+        "name": "StudyNote",
+        "collection": "study_notes",
+        "read": ["creator", "admin"],
+        "write": ["creator", "admin"],
+        "fields": {
+            "_id": {"type": "string"},
+            "title": {"type": "string"},
+            "createdBy": {"type": "string"},
+        },
+        "relations": {},
+    }
+)
 ```
 
 ```python
@@ -920,7 +1031,9 @@ store.register({
 store.set_context({"userId": "u1", "roles": ["student"]})
 
 # 只返回 u1 的笔记 —— 属主条件自动注入
-mine = await store.query("StudyNote($condition:@c0){ _id, title }", {"c0": {"title": "笔记A"}})
+mine = await store.query(
+    "StudyNote($condition:@c0){ _id, title }", {"c0": {"title": "笔记A"}}
+)
 ```
 
 **结果。** `mine == [{"_id": "n1", "title": "笔记A"}]`。他人的笔记永远不会返回，显式去查也返回 `[]` —— 属主条件与你的条件做 AND，绝不会替换它。
@@ -932,24 +1045,41 @@ mine = await store.query("StudyNote($condition:@c0){ _id, title }", {"c0": {"tit
 **业务背景。** 课程列表要展示 `revenue = price * enrolledCount` 与 `lessonCount = 课时数`。你希望两者都在读取时算出，不维护任何冗余列。
 
 ```python
-store.register({
-    "name": "Course", "collection": "courses",
-    "fields": {"_id": {"type": "string"}, "price": {"type": "float"},
-               "enrolledCount": {"type": "int"}},
-    "relations": {
-        "lessons": {"model": "Lesson", "type": "many",
-                    "localField": "_id", "foreignField": "courseId"},
-    },
-    "computes": {
-        # 同步计算列：对单个文档
-        "revenue": {"type": "float", "depends": ["price", "enrolledCount"],
-                    "fn": lambda d: (d.get("price") or 0) * (d.get("enrolledCount") or 0)},
-        # 关系聚合计算列：相关课时数
-        "lessonCount": {"type": "int", "agg": {"$count": "lessons"}},
-        # 异步计算列：对整个结果页 (async def fn(items, ctx) -> None)
-        "displayName": {"type": "string", "depends": ["name"], "asyncFn": my_display_name},
-    },
-})
+store.register(
+    {
+        "name": "Course",
+        "collection": "courses",
+        "fields": {
+            "_id": {"type": "string"},
+            "price": {"type": "float"},
+            "enrolledCount": {"type": "int"},
+        },
+        "relations": {
+            "lessons": {
+                "model": "Lesson",
+                "type": "many",
+                "localField": "_id",
+                "foreignField": "courseId",
+            },
+        },
+        "computes": {
+            # 同步计算列：对单个文档
+            "revenue": {
+                "type": "float",
+                "depends": ["price", "enrolledCount"],
+                "fn": lambda d: (d.get("price") or 0) * (d.get("enrolledCount") or 0),
+            },
+            # 关系聚合计算列：相关课时数
+            "lessonCount": {"type": "int", "agg": {"$count": "lessons"}},
+            # 异步计算列：对整个结果页 (async def fn(items, ctx) -> None)
+            "displayName": {
+                "type": "string",
+                "depends": ["name"],
+                "asyncFn": my_display_name,
+            },
+        },
+    }
+)
 ```
 
 ```python
@@ -972,7 +1102,10 @@ rows = await store.query(
     "Course($condition:@c0,$group:@g0,$having:@h0,$sort:@s0,$limit:@l0){ status, n, total }",
     {
         "c0": {"status": {"$ne": "deleted"}},
-        "g0": {"by": ["status"], "agg": {"n": {"$count": "*"}, "total": {"$sum": "price"}}},
+        "g0": {
+            "by": ["status"],
+            "agg": {"n": {"$count": "*"}, "total": {"$sum": "price"}},
+        },
         "h0": {"n": {"$gt": 1}},
         "s0": {"total": -1},
         "l0": 20,
@@ -993,9 +1126,14 @@ from py_store import init, local, store
 
 await init({"default": local.connect({"dir": "./data/store"})})
 
-store.register({"name": "User", "collection": "users",
-               "fields": {"_id": {"type": "string"}, "name": {"type": "string"}},
-               "relations": {}})
+store.register(
+    {
+        "name": "User",
+        "collection": "users",
+        "fields": {"_id": {"type": "string"}, "name": {"type": "string"}},
+        "relations": {},
+    }
+)
 await store.insert("User", {"name": "Ada"})
 rows = await store.query("User{ _id, name }")
 ```
@@ -1011,21 +1149,47 @@ rows = await store.query("User{ _id, name }")
 ```python
 from py_store import workflow
 
-workflow.register({
-    "name": "placeOrder",
-    "run": ["admin", "ops"],
-    "steps": [
-        {"op": "query", "as": "inv",
-         "gql": "Inventory($condition:@c0){_id, stock}",
-         "params": {"c0": {"productId": "{{input.productId}}", "warehouse": "{{input.warehouse}}"}}},
-        {"op": "fail", "when": {"exists": "{{inv._id}}", "is": None}, "message": "库存记录不存在"},
-        {"op": "fail", "when": {"lt": "{{inv.stock}}", "than": "{{input.qty}}"}, "message": "库存不足"},
-        {"op": "mutation", "model": "Inventory",
-         "data": {"_id": "{{inv._id}}", "stock": "{{dec:{{inv.stock}},{{input.qty}}}}"}},
-    ],
-})
+workflow.register(
+    {
+        "name": "placeOrder",
+        "run": ["admin", "ops"],
+        "steps": [
+            {
+                "op": "query",
+                "as": "inv",
+                "gql": "Inventory($condition:@c0){_id, stock}",
+                "params": {
+                    "c0": {
+                        "productId": "{{input.productId}}",
+                        "warehouse": "{{input.warehouse}}",
+                    }
+                },
+            },
+            {
+                "op": "fail",
+                "when": {"exists": "{{inv._id}}", "is": None},
+                "message": "库存记录不存在",
+            },
+            {
+                "op": "fail",
+                "when": {"lt": "{{inv.stock}}", "than": "{{input.qty}}"},
+                "message": "库存不足",
+            },
+            {
+                "op": "mutation",
+                "model": "Inventory",
+                "data": {
+                    "_id": "{{inv._id}}",
+                    "stock": "{{dec:{{inv.stock}},{{input.qty}}}}",
+                },
+            },
+        ],
+    }
+)
 
-run = await workflow.run("placeOrder", {"productId": "p1", "warehouse": "w1", "qty": 30})
+run = await workflow.run(
+    "placeOrder", {"productId": "p1", "warehouse": "w1", "qty": 30}
+)
 ```
 
 **结果。** `run["status"]` 取 `succeeded | failed | rejected | drySucceeded | dryFailed` 之一；业务失败不抛错 —— 原因在 `run["error"]`（成功时为 null）。run 落库到内建 `__workflowRun` schema，用普通 GQL 即可查询。
@@ -1046,7 +1210,7 @@ secure.secure_mode(admin_roles=["admin"])
 **结果。** 未设置上下文时，每次查询/写入都抛 `ERR_NO_CONTEXT` 而非放行（fail-open → fail-secure）。后台任务必须显式声明：
 
 ```python
-await store.run_as_internal(lambda: store.remove("Post", {"_id": pid}))   # 仍会放行
+await store.run_as_internal(lambda: store.remove("Post", {"_id": pid}))  # 仍会放行
 ```
 
 未配置的 schema 对*所有人*（含 admin）拒绝，直到声明白名单为止；无上下文注册新定义也会被拒。`secure.relax_mode()` 恢复宽松默认；`secure.is_secure()` 报告当前状态。
@@ -1062,27 +1226,49 @@ import asyncmy
 from pymongo import AsyncMongoClient
 from py_store import executors, init, store
 
-await init({
-    "mongo_main": AsyncMongoClient("mongodb://mongo-host:27017")["shop"],
-    "mysql_main": executors.create_connection(
-        "mysql", await asyncmy.create_pool(host="mysql-host", user="app",
-                                           password="…", db="shop", autocommit=True)),
-})
+await init(
+    {
+        "mongo_main": AsyncMongoClient("mongodb://mongo-host:27017")["shop"],
+        "mysql_main": executors.create_connection(
+            "mysql",
+            await asyncmy.create_pool(
+                host="mysql-host", user="app", password="…", db="shop", autocommit=True
+            ),
+        ),
+    }
+)
 
 # 每个定义固定自己的源；关系是跨源的
-store.register({
-    "name": "User", "collection": "users", "datasource": "mongo_main",
-    "fields": {"_id": {"type": "string"}, "name": {"type": "string"}},
-    "relations": {
-        "orders": {"model": "Order", "type": "many",
-                   "localField": "_id", "foreignField": "userId"}},
-})
-store.register({
-    "name": "Order", "collection": "orders", "datasource": "mysql_main",
-    "fields": {"_id": {"type": "string"}, "userId": {"type": "string"},
-               "code": {"type": "string"}, "amount": {"type": "float"}},
-    "relations": {},
-})
+store.register(
+    {
+        "name": "User",
+        "collection": "users",
+        "datasource": "mongo_main",
+        "fields": {"_id": {"type": "string"}, "name": {"type": "string"}},
+        "relations": {
+            "orders": {
+                "model": "Order",
+                "type": "many",
+                "localField": "_id",
+                "foreignField": "userId",
+            }
+        },
+    }
+)
+store.register(
+    {
+        "name": "Order",
+        "collection": "orders",
+        "datasource": "mysql_main",
+        "fields": {
+            "_id": {"type": "string"},
+            "userId": {"type": "string"},
+            "code": {"type": "string"},
+            "amount": {"type": "float"},
+        },
+        "relations": {},
+    }
+)
 
 rows = await store.query_federated(
     "User($condition:@c0){ _id, name, orders { code, amount } }",
@@ -1105,18 +1291,26 @@ rows = await store.query_federated(
 ```python
 async def transfer(amount, from_id, to_id):
     rows = await store.execute_raw(
-        "pg_main", "SELECT balance FROM accounts WHERE _id = $1 FOR UPDATE", [from_id])
+        "pg_main", "SELECT balance FROM accounts WHERE _id = $1 FOR UPDATE", [from_id]
+    )
     if rows["rows"][0]["balance"] < amount:
-        raise ValueError("insufficient funds")        # 整个作用域回滚
+        raise ValueError("insufficient funds")  # 整个作用域回滚
 
     await store.execute_raw(
-        "pg_main", "UPDATE accounts SET balance = balance - $1 WHERE _id = $2",
-        [amount, from_id], is_write=True)
+        "pg_main",
+        "UPDATE accounts SET balance = balance - $1 WHERE _id = $2",
+        [amount, from_id],
+        is_write=True,
+    )
     await store.execute_raw(
-        "pg_main", "UPDATE accounts SET balance = balance + $1 WHERE _id = $2",
-        [amount, to_id], is_write=True)
+        "pg_main",
+        "UPDATE accounts SET balance = balance + $1 WHERE _id = $2",
+        [amount, to_id],
+        is_write=True,
+    )
     await store.insert("Ledger", {"fromId": from_id, "toId": to_id, "amount": amount})
     #  ↑ 普通 CRUD 调用 —— 落在同一条事务连接上
+
 
 await store.transaction("pg_main", lambda: transfer(30, "acc_a", "acc_b"))
 ```
@@ -1146,7 +1340,7 @@ async with store.session() as s:
 **业务背景。** 模型在代码里注册好了，DBA（或 Alembic）现在需要物理表。你想要一个迁移起点，且不引入第二份真相来源。
 
 ```python
-sql = store.generate_ddl("postgres")                           # 所有已注册模型
+sql = store.generate_ddl("postgres")  # 所有已注册模型
 sql = store.generate_ddl("sqlite", ["Order", "OrderDeleted"])  # 只要这两张
 ```
 
@@ -1170,35 +1364,78 @@ CREATE TABLE "bench_orders" (
 **业务背景。** `Order` 的每次插入、改金额的更新、删除都必须留下审计行 —— 且审计写失败时，业务写也不能落地。
 
 ```python
-DEFS = [{
-    "name": "Order", "collection": "orders", "idPrefix": "OD",
-    "fields": {"_id": {"type": "string"}, "amount": {"type": "float"},
-               "status": {"type": "string"}},
-    "triggers": {
-        "insert": [{"name": "aud_ins", "into": "AuditLog", "op": "insert",
-                    "data": {"_id": "{{now}}", "kind": "ins",
-                             "ref": "{{root._id}}", "amount": "{{root.amount}}"}}],
-        "update": [{"name": "aud_upd", "onFields": ["amount"], "into": "AuditLog",
+DEFS = [
+    {
+        "name": "Order",
+        "collection": "orders",
+        "idPrefix": "OD",
+        "fields": {
+            "_id": {"type": "string"},
+            "amount": {"type": "float"},
+            "status": {"type": "string"},
+        },
+        "triggers": {
+            "insert": [
+                {
+                    "name": "aud_ins",
+                    "into": "AuditLog",
                     "op": "insert",
-                    "data": {"_id": "{{now}}", "kind": "upd",
-                             "ref": "{{root._id}}", "amount": "{{root.amount}}"}}],
-        "remove": [{"name": "aud_del", "fnRef": "auditRemove",
-                    "args": {"id": "{{before._id}}"}}],
+                    "data": {
+                        "_id": "{{now}}",
+                        "kind": "ins",
+                        "ref": "{{root._id}}",
+                        "amount": "{{root.amount}}",
+                    },
+                }
+            ],
+            "update": [
+                {
+                    "name": "aud_upd",
+                    "onFields": ["amount"],
+                    "into": "AuditLog",
+                    "op": "insert",
+                    "data": {
+                        "_id": "{{now}}",
+                        "kind": "upd",
+                        "ref": "{{root._id}}",
+                        "amount": "{{root.amount}}",
+                    },
+                }
+            ],
+            "remove": [
+                {
+                    "name": "aud_del",
+                    "fnRef": "auditRemove",
+                    "args": {"id": "{{before._id}}"},
+                }
+            ],
+        },
     },
-}, {
-    "name": "AuditLog", "collection": "audit_logs", "idPrefix": "AL",
-    "fields": {"_id": {"type": "string"}, "kind": {"type": "string"},
-               "ref": {"type": "string"}, "amount": {"type": "float"}},
-}]
+    {
+        "name": "AuditLog",
+        "collection": "audit_logs",
+        "idPrefix": "AL",
+        "fields": {
+            "_id": {"type": "string"},
+            "kind": {"type": "string"},
+            "ref": {"type": "string"},
+            "amount": {"type": "float"},
+        },
+    },
+]
 
 for d in DEFS:
     store.register(d)
 
+
 async def audit_remove(args, ctx, host):
     await host["store"].insert("AuditLog", {"kind": "del", "ref": args["id"]})
 
+
 store.set_trigger_fn("auditRemove", audit_remove)
-store.assert_trigger_fns_covered(DEFS)   # 启动期：声明的 fnRef 无实现 ⇒ ERR_TRIGGER_FN_MISSING
+store.assert_trigger_fns_covered(
+    DEFS
+)  # 启动期：声明的 fnRef 无实现 ⇒ ERR_TRIGGER_FN_MISSING
 ```
 
 **结果。** 写事件在 plan 期由 Rust core 展开成有序触发链，由宿主在与源写同一个原子包内执行：`insert` 与 `update(amount)` 留下命令式审计行；删除订单时以删除前文档（`{{before._id}}`）运行 `auditRemove` 回调。
@@ -1230,37 +1467,52 @@ from py_store import init, store
 
 app = FastAPI()
 
+
 @app.on_event("startup")
 async def startup():
     await init({"default": mongo_db})
-    store.register({
-        "name": "Article", "collection": "articles", "idPrefix": "AR",
-        "fields": {"_id": {"type": "string"}, "title": {"type": "string", "default": ""},
-                   "body": {"type": "string", "default": ""},
-                   "status": {"type": "string", "default": "draft"},
-                   "authorId": {"type": "string", "default": ""}},
-        "ownerKey": "authorId",           # creator 归属键；必须在 fields 中声明
-        "read": ["editor", "viewer", "creator"],
-        "write": ["editor", "creator"],
-    })
+    store.register(
+        {
+            "name": "Article",
+            "collection": "articles",
+            "idPrefix": "AR",
+            "fields": {
+                "_id": {"type": "string"},
+                "title": {"type": "string", "default": ""},
+                "body": {"type": "string", "default": ""},
+                "status": {"type": "string", "default": "draft"},
+                "authorId": {"type": "string", "default": ""},
+            },
+            "ownerKey": "authorId",  # creator 归属键；必须在 fields 中声明
+            "read": ["editor", "viewer", "creator"],
+            "write": ["editor", "creator"],
+        }
+    )
+
 
 async def current_user(request: Request) -> dict:
-    user = {"userId": request.headers["x-user-id"],
-            "roles": request.headers.getlist("x-role")}
-    store.set_context(user)          # 一个依赖，覆盖整个请求
+    user = {
+        "userId": request.headers["x-user-id"],
+        "roles": request.headers.getlist("x-role"),
+    }
+    store.set_context(user)  # 一个依赖，覆盖整个请求
     return user
 
+
 @app.get("/articles")
-async def list_articles(page: int = 0, page_size: int = 50,
-                        user: dict = Depends(current_user)):
+async def list_articles(
+    page: int = 0, page_size: int = 50, user: dict = Depends(current_user)
+):
     return await store.query_with_count(
         "Article($sort:@s1){ _id, title, status }",
-        {"s1": {"createdAt": -1}, "page": page, "pageSize": page_size})
+        {"s1": {"createdAt": -1}, "page": page, "pageSize": page_size},
+    )
     # → {"items", "total", "hasMore", "page", "pageSize"}   (pageSize 上限 5000)
+
 
 @app.delete("/articles/{article_id}")
 async def delete_article(article_id: str, user: dict = Depends(current_user)):
-    return await store.remove("Article", {"_id": article_id})   # 先归档
+    return await store.remove("Article", {"_id": article_id})  # 先归档
 ```
 
 **结果。** 角色校验（schema/字段白名单、`creator` 归属）在每次 store 调用时自动运行，无逐路由代码；`delete` 留下可审计的归档行。

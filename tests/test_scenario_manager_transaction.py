@@ -71,10 +71,18 @@ def test_backend_scenario(backend):
     assert res is not None, f"{backend} 未执行"
     if not res.get("available"):
         pytest.skip(res.get("skip_reason") or "后端不可达")
-    fails = [r["id"] for r in res["results"] if r["status"] != "pass"]
+    # 三态：fail 才判失败；skip = 依赖 mongo oracle 而基准不可达（未验证，不并入通过）
+    fails = [r["id"] for r in res["results"] if r["status"] == "fail"]
+    skips = [r["id"] for r in res["results"] if r["status"] == "skip"]
     total = len(res["results"])
-    passed = total - len(fails)
-    assert not fails, f"{backend}: 失败 {fails}（{passed}/{total}）"
+    passed = sum(1 for r in res["results"] if r["status"] == "pass")
+    if skips:
+        print(f"\n[{backend}] 未验证（mongo oracle 不可达，不计失败）{len(skips)} 条: {skips}")
+    assert not fails, f"{backend}: 失败 {fails}（通过 {passed}/{total}，未验证 {len(skips)}）"
+    if skips:  # 有未验证项 ⇒ 本后端未完整通过：显式 skip，不冒充通过
+        pytest.skip(
+            f"{backend}: {len(skips)} 条未验证（mongo oracle 不可达，不计失败）: {skips}"
+        )
 
 
 def test_case_specific():
@@ -90,9 +98,16 @@ def test_case_specific():
                 steps = "；".join(
                     f"step{s['idx']}({s['expectKind']})×{s['op']}: {s['note'][:120]}"
                     for s in r["steps"]
-                    if not s["ok"]
+                    if s["ok"] is False
                 )
                 print(f"\n[{kind}] {r['id']} 失败: {steps}")
+            elif r["status"] == "skip":
+                unv = "；".join(
+                    f"step{s['idx']}({s['expectKind']})×{s['op']}: {s['note'][:120]}"
+                    for s in r["steps"]
+                    if s["ok"] is None
+                )
+                print(f"\n[{kind}] {r['id']} 未验证（不计失败）: {unv}")
     assert not any_fail
 
 
@@ -120,7 +135,11 @@ def _write_report():
             lines.append(f"- `{kind}`：**skip** —— {res.get('skip_reason')}")
         else:
             p = sum(1 for r in res["results"] if r["status"] == "pass")
-            lines.append(f"- `{kind}`：可达，通过 {p}/{len(res['results'])}")
+            unv = sum(1 for r in res["results"] if r["status"] == "skip")
+            lines.append(
+                f"- `{kind}`：可达，通过 {p}/{len(res['results'])}"
+                f"（未验证 {unv} —— mongo oracle 不可达，不计失败）"
+            )
     lines.append("")
     lines.append(
         "> 本报告只出证据，不修实现。判定规则：SQL 结果集与 Mongo(oracle) 逐行相等"
@@ -151,14 +170,27 @@ def _write_report():
     for kind in BACKENDS:
         res = _RESULTS.get(kind) or {}
         for r in res.get("results", []):
-            if r["status"] != "pass":
+            if r["status"] == "fail":
                 lines.append(f"### [{kind}] {r['id']}")
                 lines.append("")
                 for s in r["steps"]:
-                    if not s["ok"]:
+                    if s["ok"] is False:
                         lines.append(
                             f"- step{s['idx']} × {s['op']}（期望 {s['expectKind']}）：{s['note']}"
                         )
                 lines.append("")
+    lines.append("## 四、未验证明细（oracle 不可达 → 无法判定，不计失败）")
+    lines.append("")
+    unverified = []
+    for kind in BACKENDS:
+        res = _RESULTS.get(kind) or {}
+        for r in res.get("results", []):
+            if r["status"] != "skip":
+                continue
+            notes = [s["note"] for s in r["steps"] if s["ok"] is None]
+            if notes:
+                unverified.append(f"- **{r['id']}** `[{kind}]`：{notes[0]}")
+    lines.extend(unverified or ["无未验证用例。"])
+    lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
     print(f"报告: {path}")

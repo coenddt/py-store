@@ -150,3 +150,39 @@ def test_adapters_a9_empty_no_write(stub_base_url):
     out = _run(pull_into(adapter, "AdpPyEmpty", _SpyStore()))
     assert out == {"pulled": 0, "written": None}
     assert calls["n"] == 0
+
+
+# ─── 超时契约：恒有界（缺省 30s），0 / 负数 / 非数值显式拒绝 ─────────────
+
+
+def _spy_adapter(**spec):
+    """用 ``fetch_impl`` 捕获真正传给传输层的 ``timeout``（秒），不发网络请求。"""
+    seen = {}
+
+    def _fake(url, method, headers, body, timeout):
+        seen["timeout"] = timeout
+        return 200, "[]"
+
+    adapter = create_http_adapter(
+        {"base_url": "http://example.invalid/pull", "fetch_impl": _fake, **spec}
+    )
+    _run(adapter["fetch"]())
+    return seen["timeout"]
+
+
+def test_adapters_timeout_defaults_to_30s():
+    """缺省必须有超时（此前 ``or 0`` ⇒ None ⇒ urlopen 永久阻塞）。"""
+    assert _spy_adapter() == 30.0
+
+
+def test_adapters_timeout_explicit_ms():
+    assert _spy_adapter(timeout_ms=1500) == 1.5
+    assert _spy_adapter(timeout_ms=250.0) == 0.25
+
+
+@pytest.mark.parametrize("bad", [0, -1, -0.5, True, "30000", object()])
+def test_adapters_timeout_rejects_unbounded_or_invalid(bad):
+    """0 / 负数即无超时，必须显式拒绝而非静默退回（禁静默失守）。"""
+    with pytest.raises(TypeError):
+        create_http_adapter({"base_url": "http://example.invalid/pull", "timeout_ms": bad})
+

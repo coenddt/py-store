@@ -94,8 +94,12 @@ import tempfile
 from py_store import init, local, store
 
 COURSE = {
-    "name": "Course", "collection": "courses", "idPrefix": "c", "timestamps": False,
-    "read": ["student", "teacher"], "write": ["creator", "admin"],
+    "name": "Course",
+    "collection": "courses",
+    "idPrefix": "c",
+    "timestamps": False,
+    "read": ["student", "teacher"],
+    "write": ["creator", "admin"],
     "fields": {
         "_id": {"type": "string"},
         "title": {"type": "string"},
@@ -103,15 +107,23 @@ COURSE = {
         "price": {"type": "float"},
     },
     "relations": {
-        "lessons": {"model": "Lesson", "type": "many",
-                    "localField": "_id", "foreignField": "courseId"},
+        "lessons": {
+            "model": "Lesson",
+            "type": "many",
+            "localField": "_id",
+            "foreignField": "courseId",
+        },
     },
     "computes": {"lessonCount": {"type": "int", "agg": {"$count": "lessons"}}},
 }
 
 LESSON = {
-    "name": "Lesson", "collection": "lessons", "idPrefix": "l", "timestamps": False,
-    "read": ["student", "teacher"], "write": ["creator", "admin"],
+    "name": "Lesson",
+    "collection": "lessons",
+    "idPrefix": "l",
+    "timestamps": False,
+    "read": ["student", "teacher"],
+    "write": ["creator", "admin"],
     "fields": {
         "_id": {"type": "string"},
         "courseId": {"type": "string"},
@@ -121,6 +133,7 @@ LESSON = {
     "relations": {},
 }
 
+
 async def main():
     workdir = tempfile.mkdtemp()
     store.register(COURSE)
@@ -128,9 +141,15 @@ async def main():
     await init({"default": local.connect({"dir": workdir})})
 
     store.set_context({"userId": "u1", "roles": ["teacher"]})
-    course = await store.insert("Course", {"title": "Rust for Python devs", "price": 99})
-    await store.insert("Lesson", {"courseId": course["_id"], "title": "Ownership", "seq": 1})
-    await store.insert("Lesson", {"courseId": course["_id"], "title": "Traits", "seq": 2})
+    course = await store.insert(
+        "Course", {"title": "Rust for Python devs", "price": 99}
+    )
+    await store.insert(
+        "Lesson", {"courseId": course["_id"], "title": "Ownership", "seq": 1}
+    )
+    await store.insert(
+        "Lesson", {"courseId": course["_id"], "title": "Traits", "seq": 2}
+    )
 
     rows = await store.query(
         "Course($condition:@c,$sort:@s){"
@@ -138,8 +157,13 @@ async def main():
         " lessons($sort:@s){ title, seq } }",
         {"c": {"_id": course["_id"]}, "s": {"seq": 1}},
     )
-    print(rows[0]["status"], rows[0]["createdBy"], rows[0]["lessonCount"],
-          [l["title"] for l in rows[0]["lessons"]])
+    print(
+        rows[0]["status"],
+        rows[0]["createdBy"],
+        rows[0]["lessonCount"],
+        [l["title"] for l in rows[0]["lessons"]],
+    )
+
 
 asyncio.run(main())
 ```

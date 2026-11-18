@@ -40,6 +40,7 @@ class OrderItem(Base):
     sku: Mapped[str]
     qty: Mapped[int]
 
+
 class Order(Base):
     __tablename__ = "orders"
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -47,10 +48,19 @@ class Order(Base):
     amount: Mapped[float]
     items: Mapped[list[OrderItem]] = relationship()
 
+
 async with async_session() as session:
-    orders = (await session.execute(
-        select(Order).where(Order.status == "open").options(selectinload(Order.items))
-    )).scalars().all()
+    orders = (
+        (
+            await session.execute(
+                select(Order)
+                .where(Order.status == "open")
+                .options(selectinload(Order.items))
+            )
+        )
+        .scalars()
+        .all()
+    )
 ```
 
 After — py-store, one schema definition and one query, on either backend:
@@ -60,30 +70,38 @@ from pymongo import AsyncMongoClient
 from py_store import init, store
 from py_store import executors
 
-store.register({
-    "name": "OrderItem",
-    "collection": "order_items",
-    "fields": {
-        "_id": "string",
-        "orderId": {"type": "string", "default": ""},
-        "sku": {"type": "string", "default": ""},
-        "qty": {"type": "int", "default": 1},
-    },
-})
-store.register({
-    "name": "Order",
-    "collection": "orders",
-    "idPrefix": "OD",
-    "fields": {
-        "_id": "string",
-        "status": {"type": "string", "default": "draft"},
-        "amount": {"type": "float", "default": 0},
-    },
-    "relations": {
-        "items": {"model": "OrderItem", "type": "many",
-                  "localField": "_id", "foreignField": "orderId"},
-    },
-})
+store.register(
+    {
+        "name": "OrderItem",
+        "collection": "order_items",
+        "fields": {
+            "_id": "string",
+            "orderId": {"type": "string", "default": ""},
+            "sku": {"type": "string", "default": ""},
+            "qty": {"type": "int", "default": 1},
+        },
+    }
+)
+store.register(
+    {
+        "name": "Order",
+        "collection": "orders",
+        "idPrefix": "OD",
+        "fields": {
+            "_id": "string",
+            "status": {"type": "string", "default": "draft"},
+            "amount": {"type": "float", "default": 0},
+        },
+        "relations": {
+            "items": {
+                "model": "OrderItem",
+                "type": "many",
+                "localField": "_id",
+                "foreignField": "orderId",
+            },
+        },
+    }
+)
 
 GQL = "Order($condition:@c0){ _id, status, amount, items { sku, qty } }"
 PARAMS = {"c0": {"status": "open"}}

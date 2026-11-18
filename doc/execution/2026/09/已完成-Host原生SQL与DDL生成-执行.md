@@ -74,14 +74,14 @@ async def execute_raw(source, sql, params=None, is_write=False):
     conn = connection_for(source)
     if not isinstance(conn, Mapping):
         raise RawSqlError(
-            f'数据源 {source} 不是 SQL 源（原生 SQL 入口仅支持 mysql/postgres/sqlite）')
+            f"数据源 {source} 不是 SQL 源（原生 SQL 入口仅支持 mysql/postgres/sqlite）"
+        )
     exec_fn = _exec_of(conn)
     if not callable(exec_fn):
-        raise RawSqlError(
-            f'SQL 数据源 {source}({_kind_of(conn)}) 的执行器未接入')
-    stmt = {'text': sql, 'params': list(params or []), 'isWrite': bool(is_write)}
-    out = await exec_fn({'stmts': [stmt]})
-    return {'rows': out.get('rows'), 'affectedRows': int(out.get('affectedRows') or 0)}
+        raise RawSqlError(f"SQL 数据源 {source}({_kind_of(conn)}) 的执行器未接入")
+    stmt = {"text": sql, "params": list(params or []), "isWrite": bool(is_write)}
+    out = await exec_fn({"stmts": [stmt]})
+    return {"rows": out.get("rows"), "affectedRows": int(out.get("affectedRows") or 0)}
 ```
 
 ### 4.2 py-store：`executors/postgres.py` 判定补一处
@@ -100,22 +100,25 @@ async def execute_raw(source, sql, params=None, is_write=False):
 ### 4.3 py-store：`__init__.py` Store 新增方法（插在 `build_pipeline` 之前）
 
 ```python
-    async def transaction(self, source: str, fn) -> Any:
-        """事务作用域：单 SQL 源「同连接 + 同事务」执行 fn（复用 datasource.run_in_transaction）
+async def transaction(self, source: str, fn) -> Any:
+    """事务作用域：单 SQL 源「同连接 + 同事务」执行 fn（复用 datasource.run_in_transaction）
 
-        fn 内 ``execute_raw`` / CRUD 均落到该源事务连接；Mongo 源/多源按原样执行（非原子，
-        见 README「事务边界」），绝不假装已事务化。单源场景 source 传 'default'。
-        """
-        return await datasource.run_in_transaction(source, fn)
+    fn 内 ``execute_raw`` / CRUD 均落到该源事务连接；Mongo 源/多源按原样执行（非原子，
+    见 README「事务边界」），绝不假装已事务化。单源场景 source 传 'default'。
+    """
+    return await datasource.run_in_transaction(source, fn)
 
-    async def execute_raw(self, source: str, sql: str, params: list | None = None,
-                          is_write: bool = False) -> dict[str, Any]:
-        """在指定 SQL 源执行原生 SQL（事务内可用；占位符按各后端原生风格）"""
-        return await datasource.execute_raw(source, sql, params, is_write)
 
-    def generate_ddl(self, backend: str, names: list | None = None) -> str:
-        """从已注册 schema def 生成指定后端 DDL 文本（纯函数，不连库、不回写）"""
-        return ddl.generate(backend, names)
+async def execute_raw(
+    self, source: str, sql: str, params: list | None = None, is_write: bool = False
+) -> dict[str, Any]:
+    """在指定 SQL 源执行原生 SQL（事务内可用；占位符按各后端原生风格）"""
+    return await datasource.execute_raw(source, sql, params, is_write)
+
+
+def generate_ddl(self, backend: str, names: list | None = None) -> str:
+    """从已注册 schema def 生成指定后端 DDL 文本（纯函数，不连库、不回写）"""
+    return ddl.generate(backend, names)
 ```
 
 并在「驼峰别名」区追加：
@@ -147,25 +150,25 @@ from .feedback import emit as _emit_feedback
 from .schema import get as _get_schema
 from .schema import list as _list_schema
 
-_BACKENDS = ('mysql', 'postgres', 'sqlite')
+_BACKENDS = ("mysql", "postgres", "sqlite")
 
 # schema 声明类型 → (mysql, postgres, sqlite) 列类型
 _TYPES = {
-    'string':   ('VARCHAR(255)', 'TEXT', 'TEXT'),
-    'int':      ('INT', 'INTEGER', 'INTEGER'),
-    'long':     ('BIGINT', 'BIGINT', 'INTEGER'),
-    'number':   ('BIGINT', 'BIGINT', 'INTEGER'),
-    'float':    ('DOUBLE', 'DOUBLE PRECISION', 'REAL'),
-    'double':   ('DOUBLE', 'DOUBLE PRECISION', 'REAL'),
-    'bool':     ('TINYINT(1)', 'BOOLEAN', 'INTEGER'),
-    'boolean':  ('TINYINT(1)', 'BOOLEAN', 'INTEGER'),
-    'datetime': ('BIGINT', 'BIGINT', 'INTEGER'),
-    'date':     ('BIGINT', 'BIGINT', 'INTEGER'),
+    "string": ("VARCHAR(255)", "TEXT", "TEXT"),
+    "int": ("INT", "INTEGER", "INTEGER"),
+    "long": ("BIGINT", "BIGINT", "INTEGER"),
+    "number": ("BIGINT", "BIGINT", "INTEGER"),
+    "float": ("DOUBLE", "DOUBLE PRECISION", "REAL"),
+    "double": ("DOUBLE", "DOUBLE PRECISION", "REAL"),
+    "bool": ("TINYINT(1)", "BOOLEAN", "INTEGER"),
+    "boolean": ("TINYINT(1)", "BOOLEAN", "INTEGER"),
+    "datetime": ("BIGINT", "BIGINT", "INTEGER"),
+    "date": ("BIGINT", "BIGINT", "INTEGER"),
 }
-_NON_COLUMN = ('object', 'array')
-_ID_TYPE = ('VARCHAR(64)', 'TEXT', 'TEXT')
-_PRESENT_TYPE = ('VARCHAR(255)', 'TEXT', 'TEXT')
-_TIMESTAMP_FIELDS = ('createdAt', 'updatedAt')
+_NON_COLUMN = ("object", "array")
+_ID_TYPE = ("VARCHAR(64)", "TEXT", "TEXT")
+_PRESENT_TYPE = ("VARCHAR(255)", "TEXT", "TEXT")
+_TIMESTAMP_FIELDS = ("createdAt", "updatedAt")
 _MYSQL_PRESENT_MAX = 255
 
 
@@ -175,14 +178,14 @@ def _idx(backend):
 
 def _q(backend, ident):
     """标识符引用（与 core dialect::Backend::quote_ident 一致：mysql 反引号，其余双引号）"""
-    if backend == 'mysql':
-        return '`' + ident.replace('`', '``') + '`'
+    if backend == "mysql":
+        return "`" + ident.replace("`", "``") + "`"
     return '"' + ident.replace('"', '""') + '"'
 
 
 def _declared_type(field_def):
     if isinstance(field_def, dict):
-        return field_def.get('type')
+        return field_def.get("type")
     return field_def
 
 
@@ -190,26 +193,27 @@ def _columns(defn, backend):
     """返回 [(name, sql_type, pk)]，顺序：声明的标量字段 → timestamps → __present"""
     i = _idx(backend)
     cols = []
-    fields = defn.get('fields') or {}
+    fields = defn.get("fields") or {}
     for name, fdef in fields.items():
         ftype = _declared_type(fdef)
         if ftype in _NON_COLUMN:
             continue
-        if name == '_id':
+        if name == "_id":
             cols.append((name, _ID_TYPE[i], True))
             continue
         if ftype not in _TYPES:
             raise ValueError(
                 f'DDL 生成：字段 "{defn["name"]}.{name}" 类型 {ftype!r} 未知，'
-                f'支持 {sorted(_TYPES)}')
+                f"支持 {sorted(_TYPES)}"
+            )
         cols.append((name, _TYPES[ftype][i], False))
     if not any(c[2] for c in cols):
         raise ValueError(f'DDL 生成：schema "{defn["name"]}" 缺少 _id 字段')
-    if defn.get('timestamps') is not False:
+    if defn.get("timestamps") is not False:
         for ts in _TIMESTAMP_FIELDS:
             if not any(c[0] == ts for c in cols):
-                cols.append((ts, _TYPES['number'][i], False))
-    cols.append(('__present', _PRESENT_TYPE[i], False))
+                cols.append((ts, _TYPES["number"][i], False))
+    cols.append(("__present", _PRESENT_TYPE[i], False))
     return cols
 
 
@@ -217,43 +221,51 @@ def _warn_present_overflow(defn, cols):
     """MySQL __present VARCHAR(255) 容量校验：超限即告警（不静默）"""
     length = sum(len(c[0]) for c in cols) + len(cols) + 1
     if length > _MYSQL_PRESENT_MAX:
-        _emit_feedback({
-            'type': 'ddl_present_overflow',
-            'code': 'ddlPresentOverflow',
-            'layer': 'host',
-            'message': (f'表 {defn.get("collection")} 的 __present 预估长度 {length} '
-                        f'超过 MySQL VARCHAR(255)'),
-            'hint': ('为该表改用 TEXT 列，或减少标量字段；否则写入会被截断/报错，'
-                     '导致 $eq:null / $exists 三态判定错误'),
-            'schema': defn.get('name'),
-        })
+        _emit_feedback(
+            {
+                "type": "ddl_present_overflow",
+                "code": "ddlPresentOverflow",
+                "layer": "host",
+                "message": (
+                    f"表 {defn.get('collection')} 的 __present 预估长度 {length} "
+                    f"超过 MySQL VARCHAR(255)"
+                ),
+                "hint": (
+                    "为该表改用 TEXT 列，或减少标量字段；否则写入会被截断/报错，"
+                    "导致 $eq:null / $exists 三态判定错误"
+                ),
+                "schema": defn.get("name"),
+            }
+        )
 
 
 def _create_table(defn, backend):
     i = _idx(backend)
-    table = defn.get('collection') or defn.get('name')
+    table = defn.get("collection") or defn.get("name")
     cols = _columns(defn, backend)
-    if backend == 'mysql':
+    if backend == "mysql":
         _warn_present_overflow(defn, cols)
     lines = []
     for name, ctype, pk in cols:
-        if pk and backend == 'mysql':
-            lines.append(f'  {_q(backend, name)} {ctype} NOT NULL')
+        if pk and backend == "mysql":
+            lines.append(f"  {_q(backend, name)} {ctype} NOT NULL")
         elif pk:
-            lines.append(f'  {_q(backend, name)} {ctype} PRIMARY KEY')
+            lines.append(f"  {_q(backend, name)} {ctype} PRIMARY KEY")
         else:
-            lines.append(f'  {_q(backend, name)} {ctype}')
-    if backend == 'mysql':
-        lines.append(f'  PRIMARY KEY ({_q(backend, "_id")})')
-    return f'CREATE TABLE {_q(backend, table)} (\n' + ',\n'.join(lines) + '\n);'
+            lines.append(f"  {_q(backend, name)} {ctype}")
+    if backend == "mysql":
+        lines.append(f"  PRIMARY KEY ({_q(backend, '_id')})")
+    return f"CREATE TABLE {_q(backend, table)} (\n" + ",\n".join(lines) + "\n);"
 
 
 def generate(backend, names=None):
     """生成 DDL 文本（多表以空行分隔）；backend ∈ mysql/postgres/sqlite"""
     if backend not in _BACKENDS:
-        raise ValueError(f'DDL 生成：不支持的后端 {backend!r}（支持 {list(_BACKENDS)}）')
+        raise ValueError(
+            f"DDL 生成：不支持的后端 {backend!r}（支持 {list(_BACKENDS)}）"
+        )
     targets = list(names) if names else list(_list_schema())
-    return '\n\n'.join(_create_table(_get_schema(n), backend) for n in targets)
+    return "\n\n".join(_create_table(_get_schema(n), backend) for n in targets)
 ```
 
 ### 4.5 nodejs-store：`datasource.js` 新增

@@ -70,10 +70,18 @@ def test_backend_scenario(backend):
     assert res is not None, f"{backend} 未执行"
     if not res.get("available"):
         pytest.skip(res.get("skip_reason") or "后端不可达")
-    fails = [r["id"] for r in res["results"] if r["status"] != "pass"]
+    # 三态：fail 才判失败；skip = 依赖 mongo oracle 而基准不可达（未验证，不并入通过）
+    fails = [r["id"] for r in res["results"] if r["status"] == "fail"]
+    skips = [r["id"] for r in res["results"] if r["status"] == "skip"]
     total = len(res["results"])
-    passed = total - len(fails)
-    assert not fails, f"{backend}: 失败 {fails}（{passed}/{total}）"
+    passed = sum(1 for r in res["results"] if r["status"] == "pass")
+    if skips:
+        print(f"\n[{backend}] 未验证（mongo oracle 不可达，不计失败）{len(skips)} 条: {skips}")
+    assert not fails, f"{backend}: 失败 {fails}（通过 {passed}/{total}，未验证 {len(skips)}）"
+    if skips:  # 有未验证项 ⇒ 本后端未完整通过：显式 skip，不冒充通过
+        pytest.skip(
+            f"{backend}: {len(skips)} 条未验证（mongo oracle 不可达，不计失败）: {skips}"
+        )
 
 
 def test_case_specific():
@@ -90,9 +98,16 @@ def test_case_specific():
                 steps = "；".join(
                     f"step{s['idx']}({s['expectKind']})×{s['op']}: {s['note'][:120]}"
                     for s in r["steps"]
-                    if not s["ok"]
+                    if s["ok"] is False
                 )
                 print(f"\n[{kind}] {r['id']} 失败: {steps}")
+            elif r["status"] == "skip":
+                unv = "；".join(
+                    f"step{s['idx']}({s['expectKind']})×{s['op']}: {s['note'][:120]}"
+                    for s in r["steps"]
+                    if s["ok"] is None
+                )
+                print(f"\n[{kind}] {r['id']} 未验证（不计失败）: {unv}")
     assert not any_fail
 
 
@@ -119,7 +134,11 @@ def _write_report():
             reach.append(f"- `{kind}`：**skip** —— {res.get('skip_reason')}")
         else:
             p = sum(1 for r in res["results"] if r["status"] == "pass")
-            lines.append(f"- `{kind}`：可达，通过 {p}/{len(res['results'])}")
+            unv = sum(1 for r in res["results"] if r["status"] == "skip")
+            lines.append(
+                f"- `{kind}`：可达，通过 {p}/{len(res['results'])}"
+                f"（未验证 {unv} —— mongo oracle 不可达，不计失败）"
+            )
     for line in reach:
         lines.append(line)
     lines.append("")
@@ -142,18 +161,17 @@ def _write_report():
             if r["id"].startswith("B-08b"):
                 g = "B"
             ag = by_group.setdefault(g, {})
-            ag[kind] = ag.get(kind, {"pass": 0, "fail": 0})
-            if r["status"] == "pass":
-                ag[kind]["pass"] += 1
-            else:
-                ag[kind]["fail"] += 1
+            ag[kind] = ag.get(kind, {"pass": 0, "fail": 0, "skip": 0})
+            ag[kind][r["status"]] = ag[kind].get(r["status"], 0) + 1
     for g in sorted(by_group):
         runs = by_group[g]
         max_fail = sum(runs[k]["fail"] for k in runs)
-        n = next(iter(runs.values()))["pass"] + next(iter(runs.values()))["fail"]
+        first = next(iter(runs.values()))
+        n = first["pass"] + first["fail"] + first.get("skip", 0)
         lines.append(
             f"| {g} | {n} | {','.join(runs)} | "
-            f"{sum(runs[k]['pass'] for k in runs)} | {max_fail} | - |"
+            f"{sum(runs[k]['pass'] for k in runs)} | {max_fail} | "
+            f"{sum(runs[k].get('skip', 0) for k in runs)} |"
         )
     lines.append("")
     lines.append(
@@ -165,19 +183,36 @@ def _write_report():
     lines.append("## 三、缺陷清单（按 静默失真 > 越权 > 其它 排序）")
     lines.append("")
     defects = []
+    unverified = []
     for kind in BACKENDS:
         res = _RESULTS.get(kind)
         if not res or not res.get("available"):
             continue
         for r in res["results"]:
-            if r["status"] != "pass":
+            if r["status"] == "fail":
                 for s in r["steps"]:
-                    if not s["ok"]:
+                    if s["ok"] is False:
                         defects.append((kind, r["id"], r["group"], s["note"]))
+            elif r["status"] == "skip":
+                for s in r["steps"]:
+                    if s["ok"] is None:
+                        unverified.append((kind, r["id"], r["group"], s["note"]))
     if not defects:
         lines.append("无失败用例。")
     else:
         for kind, cid, group, note in defects:
+            lines.append(f"- **{cid}** `[{kind}]` group={group}：{note}")
+    lines.append("")
+    lines.append("## 三之二、未验证清单（oracle 不可达 → 无法判定，不计失败）")
+    lines.append("")
+    if not unverified:
+        lines.append("无未验证用例。")
+    else:
+        seen = []
+        for kind, cid, group, note in unverified:
+            if (cid, kind) in seen:
+                continue
+            seen.append((cid, kind))
             lines.append(f"- **{cid}** `[{kind}]` group={group}：{note}")
     lines.append("")
     lines.append("## 四、与环境变量")

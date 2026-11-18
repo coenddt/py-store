@@ -118,17 +118,39 @@ store.set_trigger_fn("schRecorder", _sch_recorder)
 store.set_trigger_fn("schBoom", _sch_boom)
 
 
+_open_dbs: list = []  # 本模块新建的 sqlite 连接；由 _run 收尾统一关闭
+
+
 def _run(coro):
-    return asyncio.run(coro)
+    """跑异步场景；收尾统一关闭本模块新建的 sqlite 连接。
+
+    aiosqlite 的 ``_connection_worker_thread`` 是 ``daemon=False``——连接未关闭时
+    解释器退出会在 ``threading._shutdown`` 里永久 join 这些线程，表现为
+    「用例已 PASS 但 pytest 进程不退出」（即此前的 HANG>20s）。
+    """
+
+    async def _wrapper():
+        try:
+            return await coro
+        finally:
+            while _open_dbs:
+                db = _open_dbs.pop()
+                try:
+                    await db.close()
+                except Exception:  # 用例内已 close / 底层已关：幂等收尾，非吞业务错
+                    pass
+
+    return asyncio.run(_wrapper())
 
 
 async def _setup():
-    """环境复位（node beforeEach 镜像）：计数清零 + 内存库连接"""
+    """环境复位（node beforeEach 镜像）：计数清零 + 内存库连接（登记待 _run 收尾关闭）"""
     cb_calls.clear()
     db = await aiosqlite.connect(":memory:")
     db.row_factory = aiosqlite.Row
     await db.executescript(_DDL)
     await init({SRC: executors.create_connection("sqlite", db)})
+    _open_dbs.append(db)
     return db
 
 

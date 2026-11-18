@@ -103,20 +103,24 @@ _SQL_CMD = {
 
 
 def _run(coro):
+    """同步驱动协程的薄包装（asyncio.run）"""
     return asyncio.run(coro)
 
 
 def _sort_rows(rows):
+    """结果行按 _id 排序，保证跨端对拍行序可比"""
     return sorted(rows, key=lambda r: r["_id"])
 
 
 def _sql_fragment(backend):
+    """用 core 方言翻译 _SQL_CMD，返回首条语句的 {text, params}（方言用例对拍载荷）"""
     plan = get_core().dialect_translate(backend, _SQL_CMD)
     stmt = plan["stmts"][0]
     return {"text": stmt["text"], "params": stmt["params"]}
 
 
 def _execute(case, fixture):
+    """执行单条用例：方言用例只出 SQL 片段，query/insert 返回结果（异常转 error 文案）"""
     op = case["op"]
     if op == "sql":
         return {
@@ -141,12 +145,14 @@ def _execute(case, fixture):
 
 
 def main():
+    """对拍入口：初始化内存后端、注册 schema、灌种子，逐用例执行并打印单行 JSON 结果"""
     fixture = json.loads(FIXTURE_JSON)
     _run(init(connect({"database": "akdb", "store": {}})))
     for entry in fixture["schemas"]:
         _sc.register(entry["defn"])
 
     async def _seed():
+        """按 fixture 把各 schema 的 rows 逐行插入内存库"""
         for entry in fixture["schemas"]:
             for row in entry["rows"]:
                 await store.insert(entry["defn"]["name"], row)

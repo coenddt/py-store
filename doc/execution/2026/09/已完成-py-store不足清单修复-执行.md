@@ -120,51 +120,52 @@ def register(defn):
 
     # 计算列回调：fn → core 回调桥；asyncFn → Host 侧映射
     computes = {}
-    for key, val in (defn.get('computes') or {}).items():
-        fn_ref = val.get('fnRef') or key
-        if val.get('fn'):
-            core.set_fn(fn_ref, val['fn'])
-        if val.get('asyncFn'):
-            _async_fns[fn_ref] = val['asyncFn']
-        computes[key] = {'fnRef': fn_ref}
+    for key, val in (defn.get("computes") or {}).items():
+        fn_ref = val.get("fnRef") or key
+        if val.get("fn"):
+            core.set_fn(fn_ref, val["fn"])
+        if val.get("asyncFn"):
+            _async_fns[fn_ref] = val["asyncFn"]
+        computes[key] = {"fnRef": fn_ref}
 
-    _schemas[defn['name']] = {
-        'name': defn['name'],
-        'collection': defn.get('collection') or defn['name'],
-        'namespace': defn.get('namespace') or None,
-        'idPrefix': defn.get('idPrefix') or '',
-        'timestamps': defn.get('timestamps') is not False,
-        'timestampUnit': 's' if defn.get('timestamps') == 's' else (
-            None if defn.get('timestamps') is False else 'ms'),
-        'fields': defn.get('fields') or {},
-        'relations': defn.get('relations') or {},
-        'computes': computes,
-        'indexes': defn.get('indexes') or [],
-        'read': defn.get('read'),
-        'write': defn.get('write'),
-        'datasource': defn.get('datasource'),
+    _schemas[defn["name"]] = {
+        "name": defn["name"],
+        "collection": defn.get("collection") or defn["name"],
+        "namespace": defn.get("namespace") or None,
+        "idPrefix": defn.get("idPrefix") or "",
+        "timestamps": defn.get("timestamps") is not False,
+        "timestampUnit": "s"
+        if defn.get("timestamps") == "s"
+        else (None if defn.get("timestamps") is False else "ms"),
+        "fields": defn.get("fields") or {},
+        "relations": defn.get("relations") or {},
+        "computes": computes,
+        "indexes": defn.get("indexes") or [],
+        "read": defn.get("read"),
+        "write": defn.get("write"),
+        "datasource": defn.get("datasource"),
     }
 
     # 归档表镜像（形状对齐 core archive_defn：registry.rs:395-417）
     # —— 字段 + deletedAt、collection=<c>_deleted、idPrefix=''、timestamps 默认 true
-    if not defn.get('_isArchive') and not defn['name'].endswith('Deleted'):
+    if not defn.get("_isArchive") and not defn["name"].endswith("Deleted"):
         _schemas[f"{defn['name']}Deleted"] = {
-            'name': f"{defn['name']}Deleted",
-            'collection': f"{defn.get('collection') or defn['name']}_deleted",
-            'namespace': defn.get('namespace') or None,
-            'idPrefix': '',
-            'timestamps': True,
-            'timestampUnit': 'ms',
-            'fields': {**(defn.get('fields') or {}), 'deletedAt': {'type': 'number'}},
-            'relations': {},
-            'computes': {},
-            'indexes': defn.get('indexes') or [],
-            'read': None,
-            'write': None,
-            'datasource': defn.get('datasource'),
+            "name": f"{defn['name']}Deleted",
+            "collection": f"{defn.get('collection') or defn['name']}_deleted",
+            "namespace": defn.get("namespace") or None,
+            "idPrefix": "",
+            "timestamps": True,
+            "timestampUnit": "ms",
+            "fields": {**(defn.get("fields") or {}), "deletedAt": {"type": "number"}},
+            "relations": {},
+            "computes": {},
+            "indexes": defn.get("indexes") or [],
+            "read": None,
+            "write": None,
+            "datasource": defn.get("datasource"),
         }
 
-    return _schemas[defn['name']]
+    return _schemas[defn["name"]]
 ```
 
 新增模块级告警去重签名集合，并替换 `list`：
@@ -192,15 +193,19 @@ def list():
         sig = tuple(names)
         if sig not in _dup_signatures:
             _dup_signatures.add(sig)
-            _emit_feedback({
-                'type': 'schema_duplicate_name',
-                'code': 'schemaDuplicateName',
-                'layer': 'host',
-                'message': f'schema 注册表存在重复名（多 {len(names) - len(out)} 条），已顺序去重',
-                'hint': ('上游注册逻辑失守（core.order 同名两次）；'
-                         '核查 register 是否重复调用 core.register，或 core.register 未对同名去重'),
-                'names': names,
-            })
+            _emit_feedback(
+                {
+                    "type": "schema_duplicate_name",
+                    "code": "schemaDuplicateName",
+                    "layer": "host",
+                    "message": f"schema 注册表存在重复名（多 {len(names) - len(out)} 条），已顺序去重",
+                    "hint": (
+                        "上游注册逻辑失守（core.order 同名两次）；"
+                        "核查 register 是否重复调用 core.register，或 core.register 未对同名去重"
+                    ),
+                    "names": names,
+                }
+            )
     return out
 ```
 
@@ -214,29 +219,33 @@ def generate(backend, names=None):
     上游失守即告警，禁静默）。
     """
     if backend not in _BACKENDS:
-        raise ValueError(f'DDL 生成：不支持的后端 {backend!r}（支持 {list(_BACKENDS)}）')
+        raise ValueError(
+            f"DDL 生成：不支持的后端 {backend!r}（支持 {list(_BACKENDS)}）"
+        )
     targets = list(names) if names else list(_list_schema())
     blocks = []
     seen_tables = set()
     dup = []
     for n in targets:
         defn = _get_schema(n)
-        table = defn.get('collection') or n
+        table = defn.get("collection") or n
         if table in seen_tables:
             dup.append(table)
             continue
         seen_tables.add(table)
         blocks.append(_create_table(defn, backend))
     if dup:
-        _emit_feedback({
-            'type': 'ddl_duplicate_table',
-            'code': 'ddlDuplicateTable',
-            'layer': 'host',
-            'message': f'DDL 生成：表 {sorted(set(dup))} 重复注册，已去重',
-            'hint': 'schema 注册表出现重复名（见 schemaDuplicateName 告警）；修复注册侧根因',
-            'backend': backend,
-        })
-    return '\n\n'.join(blocks)
+        _emit_feedback(
+            {
+                "type": "ddl_duplicate_table",
+                "code": "ddlDuplicateTable",
+                "layer": "host",
+                "message": f"DDL 生成：表 {sorted(set(dup))} 重复注册，已去重",
+                "hint": "schema 注册表出现重复名（见 schemaDuplicateName 告警）；修复注册侧根因",
+                "backend": backend,
+            }
+        )
+    return "\n\n".join(blocks)
 ```
 
 ### 4.5 py-store：新增 `tests/test_sql_commit_and_registry.py`
@@ -273,51 +282,62 @@ def _run(coro):
 
 # ─── ① SQL 写路径提交契约 ────────────────────────────────────
 
+
 def test_sqlite_write_persists_across_connections(tmp_path):
     """写经 store.execute_raw 落盘后，**新连接**必须读到（证明 exec_ 已提交）"""
-    db_path = tmp_path / 'persist.db'
+    db_path = tmp_path / "persist.db"
 
     async def scenario():
         db = await aiosqlite.connect(db_path)
-        datasource.set_connections({'default': executors.create_connection('sqlite', db)})
+        datasource.set_connections(
+            {"default": executors.create_connection("sqlite", db)}
+        )
         await store.execute_raw(
-            'default', 'CREATE TABLE t (_id TEXT PRIMARY KEY, v TEXT)', is_write=True)
+            "default", "CREATE TABLE t (_id TEXT PRIMARY KEY, v TEXT)", is_write=True
+        )
         await store.execute_raw(
-            'default', "INSERT INTO t (_id, v) VALUES ('1', 'a')", is_write=True)
+            "default", "INSERT INTO t (_id, v) VALUES ('1', 'a')", is_write=True
+        )
         await db.close()
 
         db2 = await aiosqlite.connect(db_path)
         try:
-            cur = await db2.execute('SELECT v FROM t WHERE _id = ?', ('1',))
+            cur = await db2.execute("SELECT v FROM t WHERE _id = ?", ("1",))
             rows = await cur.fetchall()
             await cur.close()
         finally:
             await db2.close()
         return rows
 
-    assert _run(scenario()) == [('a',)]
+    assert _run(scenario()) == [("a",)]
 
 
 def test_sqlite_plan_failure_rolls_back(tmp_path):
     """plan 第 2 条语句失败 → 第 1 条已写入的行**不得**落盘（rollback 生效）"""
-    db_path = tmp_path / 'rollback.db'
+    db_path = tmp_path / "rollback.db"
 
     async def scenario():
         db = await aiosqlite.connect(db_path)
-        conn = executors.create_connection('sqlite', db)
-        datasource.set_connections({'default': conn})
-        await store.execute_raw('default', 'CREATE TABLE t (_id TEXT PRIMARY KEY)', is_write=True)
+        conn = executors.create_connection("sqlite", db)
+        datasource.set_connections({"default": conn})
+        await store.execute_raw(
+            "default", "CREATE TABLE t (_id TEXT PRIMARY KEY)", is_write=True
+        )
 
         with pytest.raises(aiosqlite.OperationalError):
-            await conn['exec']({'stmts': [
-                {'text': "INSERT INTO t (_id) VALUES ('x')"},
-                {'text': 'THIS IS NOT SQL'},
-            ]})
+            await conn["exec"](
+                {
+                    "stmts": [
+                        {"text": "INSERT INTO t (_id) VALUES ('x')"},
+                        {"text": "THIS IS NOT SQL"},
+                    ]
+                }
+            )
         await db.close()
 
         db2 = await aiosqlite.connect(db_path)
         try:
-            cur = await db2.execute('SELECT COUNT(*) FROM t')
+            cur = await db2.execute("SELECT COUNT(*) FROM t")
             n = (await cur.fetchone())[0]
             await cur.close()
         finally:
@@ -329,22 +349,31 @@ def test_sqlite_plan_failure_rolls_back(tmp_path):
 
 # ─── ② 归档表注册唯一性 ─────────────────────────────────────
 
+
 def test_register_does_not_duplicate_archive():
-    store.register({
-        'name': 'RegUniq', 'collection': 'reg_uniq', 'idPrefix': 'ru',
-        'fields': {'_id': {'type': 'string'}, 'name': {'type': 'string'}},
-    })
+    store.register(
+        {
+            "name": "RegUniq",
+            "collection": "reg_uniq",
+            "idPrefix": "ru",
+            "fields": {"_id": {"type": "string"}, "name": {"type": "string"}},
+        }
+    )
     names = store.list()
-    assert names.count('RegUniqDeleted') == 1
+    assert names.count("RegUniqDeleted") == 1
     assert len(names) == len(set(names))
 
 
 def test_generate_ddl_has_no_duplicate_table():
-    store.register({
-        'name': 'RegDdl', 'collection': 'reg_ddl', 'idPrefix': 'rd',
-        'fields': {'_id': {'type': 'string'}},
-    })
-    sql = store.generate_ddl('sqlite', ['RegDdl', 'RegDdlDeleted'])
+    store.register(
+        {
+            "name": "RegDdl",
+            "collection": "reg_ddl",
+            "idPrefix": "rd",
+            "fields": {"_id": {"type": "string"}},
+        }
+    )
+    sql = store.generate_ddl("sqlite", ["RegDdl", "RegDdlDeleted"])
     assert sql.count('CREATE TABLE "reg_ddl"') == 1
     assert sql.count('CREATE TABLE "reg_ddl_deleted"') == 1
 
@@ -353,14 +382,18 @@ def test_registry_dedupe_emits_feedback():
     """防御网：core 注册表若仍出现重复名 → list() 去重并告警（禁静默）"""
     events = []
     feedback.set_sink(events.append)
-    defn = {'name': 'RegDup', 'collection': 'reg_dup', 'idPrefix': 'rq',
-            'fields': {'_id': {'type': 'string'}}}
+    defn = {
+        "name": "RegDup",
+        "collection": "reg_dup",
+        "idPrefix": "rq",
+        "fields": {"_id": {"type": "string"}},
+    }
     # 绕过 Host register（其已修），直调 core 两次制造重复
     schema_mod.core.register(defn)
     schema_mod.core.register(defn)
 
-    assert store.list().count('RegDup') == 1
-    assert any(e.get('code') == 'schemaDuplicateName' for e in events), events
+    assert store.list().count("RegDup") == 1
+    assert any(e.get("code") == "schemaDuplicateName" for e in events), events
 ```
 
 ### 4.6 py-store：新增 `.github/workflows/ci.yml`

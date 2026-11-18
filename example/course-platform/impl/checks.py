@@ -142,12 +142,14 @@ async def check_require_context(h, expect):
 
 
 def store_set_require(h, value):
+    """切换 require_context 强制开关的 helper（E-13 开/关两个阶段共用）"""
     from py_store import store
 
     store.set_require_context(value)
 
 
 def permission_set(h, ctx):
+    """设置（或清空）当前权限上下文的 helper，ctx=None 即无 ctx 阶段"""
     from py_store import permission
 
     permission.set_context(ctx)

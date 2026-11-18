@@ -170,11 +170,17 @@ async def _loop() -> None:
 
 
 def start() -> None:
-    """启动分钟对齐循环（幂等）；单轮失败走反馈通道告警，循环继续（禁静默失守）"""
+    """启动分钟对齐循环（幂等）；单轮失败走反馈通道告警，循环继续（禁静默失守）。
+
+    **必须在事件循环内调用**：`asyncio.create_task` 依赖运行中的循环，无循环时抛
+    ``RuntimeError: no running event loop``（与 node 端 `setTimeout` 可在同步上下文直调不同）。
+    不用已弃用的 ``asyncio.get_event_loop()``——它自 3.12 弃用、3.14 起在无运行循环的线程
+    直接抛错，且语义是「取/建默认循环」而非「取当前运行循环」。
+    """
     global _task
     if _task is not None and not _task.done():
         return
-    _task = asyncio.get_event_loop().create_task(_loop())
+    _task = asyncio.create_task(_loop())
 
 
 def stop() -> None:

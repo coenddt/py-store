@@ -10,6 +10,9 @@
 
 HTTP 客户端用**标准库** ``urllib.request``（经 ``asyncio.to_thread`` 执行，避免阻塞事件循环），
 不新增第三方依赖；允许注入 ``fetch_impl`` 供测试与自定义传输。
+
+超时**恒有界**：``spec.timeout_ms`` 缺省 30000；传 0 / 负数 / 非数值抛 ``TypeError``，
+不静默退回「无超时」。
 """
 
 from __future__ import annotations
@@ -22,6 +25,9 @@ import urllib.request
 from typing import Any, Callable
 
 __all__ = ["HttpAdapterError", "create_http_adapter"]
+
+#: 缺省请求超时（毫秒）。供数链路必须有界失败——缺省不设超时会让 urllib 永久阻塞。
+_DEFAULT_TIMEOUT_MS = 30_000
 
 
 class HttpAdapterError(Exception):
@@ -42,7 +48,7 @@ def _default_fetch(
     method: str,
     headers: dict[str, str] | None,
     body: str | None,
-    timeout: float | None,
+    timeout: float,
 ) -> tuple[int, str]:
     """标准库同步实现（由调用方经 ``asyncio.to_thread`` 执行）；返回 ``(status, text)``。"""
     # scheme 白名单：禁 file:// / ftp:// 等非 HTTP 传输面（SSRF 面 = HTTP/HTTPS 本身）
@@ -57,11 +63,30 @@ def _default_fetch(
         return e.code, e.read().decode("utf-8", "replace")
 
 
+def _resolve_timeout_s(value: Any) -> float:
+    """把 ``spec.timeout_ms`` 解析成正的秒数。
+
+    缺省（None）取 :data:`_DEFAULT_TIMEOUT_MS`；``0`` / 负数 / 布尔 / 非数值一律
+    ``TypeError``——**不允许静默退回「无超时」**，那会让请求永久挂起且无任何告警。
+    """
+    if value is None:
+        return _DEFAULT_TIMEOUT_MS / 1000
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"timeout_ms 必须是正数（毫秒），收到：{value!r}")
+    if value <= 0:
+        raise TypeError(
+            f"timeout_ms 必须是正数（毫秒），收到：{value!r}（传 0/负数即无超时，不被接受）"
+        )
+    return float(value) / 1000
+
+
 def create_http_adapter(spec: dict[str, Any]) -> dict[str, Any]:
     """创建 HTTP 拉取适配器。
 
     :param spec: ``{'base_url', 'method'='GET', 'headers', 'path'(params)->str,
-        'pick'(json)->list, 'map'(row)->dict, 'fetch_impl', 'timeout_ms'}``
+        'pick'(json)->list, 'map'(row)->dict, 'fetch_impl', 'timeout_ms'=30000}``。
+        ``timeout_ms`` 为单位毫秒的正数，缺省 30000；传 0 / 负数 / 非数值抛 ``TypeError``
+        （不静默退回无超时）。
     :returns: ``{'fetch': async (params=None) -> list[dict]}``
     """
     if not spec or not spec.get("base_url"):
@@ -73,7 +98,7 @@ def create_http_adapter(spec: dict[str, Any]) -> dict[str, Any]:
     pick: Callable[..., Any] | None = spec.get("pick")
     map_fn: Callable[..., Any] | None = spec.get("map")
     fetch_impl: Callable[..., Any] | None = spec.get("fetch_impl")
-    timeout_ms = spec.get("timeout_ms") or 0
+    timeout_s = _resolve_timeout_s(spec.get("timeout_ms"))
     fetch = fetch_impl or _default_fetch
 
     async def fetch_docs(params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -85,11 +110,10 @@ def create_http_adapter(spec: dict[str, Any]) -> dict[str, Any]:
         if method == "POST":
             hdrs.setdefault("content-type", "application/json")
             body = json.dumps(params)
-        timeout = timeout_ms / 1000 if timeout_ms else None
 
         try:
             status, text = await asyncio.to_thread(
-                fetch, url, method, hdrs, body, timeout
+                fetch, url, method, hdrs, body, timeout_s
             )
         except HttpAdapterError:
             raise

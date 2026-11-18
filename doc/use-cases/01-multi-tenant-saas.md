@@ -25,24 +25,29 @@ await init({"cluster": client})
 
 # One schema, bound to a namespace. `datasource` picks the connection key,
 # `namespace` picks the database inside it.
-store.register({
-    "name": "Order",
-    "collection": "orders",
-    "idPrefix": "OD",
-    "datasource": "cluster",
-    "namespace": "tenant_42",
-    "fields": {
-        "_id": "string",
-        "customerId": {"type": "string", "default": ""},
-        "amount": {"type": "float", "default": 0},
-        "status": {"type": "string", "default": "open"},
-    },
-    "computes": {
-        "amountLabel": {"type": "string", "depends": ["amount"],
-                        "fn": lambda d: f"{d['amount']:.2f}"},
-    },
-    "indexes": [{"keys": {"customerId": 1, "createdAt": -1}}],
-})
+store.register(
+    {
+        "name": "Order",
+        "collection": "orders",
+        "idPrefix": "OD",
+        "datasource": "cluster",
+        "namespace": "tenant_42",
+        "fields": {
+            "_id": "string",
+            "customerId": {"type": "string", "default": ""},
+            "amount": {"type": "float", "default": 0},
+            "status": {"type": "string", "default": "open"},
+        },
+        "computes": {
+            "amountLabel": {
+                "type": "string",
+                "depends": ["amount"],
+                "fn": lambda d: f"{d['amount']:.2f}",
+            },
+        },
+        "indexes": [{"keys": {"customerId": 1, "createdAt": -1}}],
+    }
+)
 
 # The route override re-targets a query at another tenant without
 # re-registering the schema or opening a new client.

@@ -9,6 +9,7 @@ _last_auto_id = None
 
 
 def _auto_def():
+    """autoincrement 探针 schema def：AutoOrder(_id 为 int 自增，无 timestamps/关系/计算列)"""
     return {
         "name": "AutoOrder",
         "collection": "auto_orders",
@@ -197,10 +198,12 @@ async def migrate_add_column(h, step):
 
 
 def _tb(h, t):
+    """按后端方言给表名加引号（MySQL 反引号、其余双引号）"""
     return f"`{t}`" if h.backend == "mysql" else f'"{t}"'
 
 
 def _col(h, c):
+    """列名引用：与表名同款方言引号规则"""
     return _tb(h, c)
 
 

@@ -58,6 +58,7 @@ MONGO_URI = os.environ.get("MONGO_URI", "mongodb://127.0.0.1:27017/mongo_store_e
 
 # ──────────────────────────────────────────────────────────── 装载 ──
 def load_cases():
+    """按文件名序聚合 cases/*.json 为全部用例清单"""
     cases = []
     for p in sorted((ROOT / "cases").glob("*.json")):
         cases.extend(json.loads(p.read_text(encoding="utf-8")))
@@ -65,20 +66,24 @@ def load_cases():
 
 
 def load_seed():
+    """读取 seed/seed.json 种子批次清单"""
     return json.loads((ROOT / "seed" / "seed.json").read_text(encoding="utf-8"))
 
 
 def load_schemas():
+    """读取 schema.json 主场景 schema 定义清单"""
     return json.loads((ROOT / "schema.json").read_text(encoding="utf-8"))
 
 
 def register_all():
+    """把 schema.json 全部定义注册进 core schema 注册表"""
     for defn in load_schemas():
         sc.register(defn)
 
 
 # ──────────────────────────────────────────────────────────── 后端 ──
 def _parse_mysql_uri(uri):
+    """解析 mysql:// URI 为 host/port/user/password/db 五项连接参数字典"""
     from urllib.parse import unquote, urlparse
 
     u = urlparse(uri)
@@ -159,6 +164,7 @@ async def setup_backend(kind):
 
 
 def _ddl(kind):
+    """读 ddl/<kind>.sql 并按分号拆成建表语句列表"""
     path = ROOT / "ddl" / f"{kind}.sql"
     return [s.strip() for s in path.read_text(encoding="utf-8").split(";") if s.strip()]
 
@@ -181,6 +187,7 @@ def _builtin_ddl(kind):
 
 
 async def reset(kind, driver):
+    """按后端方言清空全部主表与归档表（Mongo 清集合、SQL 走 DELETE）"""
     if kind == "mongodb":
         for c in MAIN_TABLES + ARCHIVE_TABLES:
             # Mongo 落库用物理集合名（core::naming camelCase）：按单点翻译后再清，否则旧物理集合残留
@@ -199,6 +206,7 @@ async def reset(kind, driver):
 
 
 async def seed(kind, driver):
+    """按 seed.json 批次设 ctx 后逐行 insert 灌种子数据"""
     for batch in load_seed():
         permission.set_context(batch.get("ctx"))
         for row in batch["rows"]:
@@ -220,6 +228,7 @@ def _deep_sort_value(v):
 
 
 def norm_rows(rows, normalize):
+    """结果行归一：去 ignore 字段、递归按 _id 排子数组，再按 sortBy 或 JSON 键序排序"""
     rows = [dict(r) for r in (rows or [])]
     ignore = (normalize or {}).get("ignore") or []
     if ignore:
@@ -229,6 +238,7 @@ def norm_rows(rows, normalize):
     if sort_by:
 
         def _get(r, path):
+            """按点分路径从行内逐段取嵌套 dict 值（sortBy 支持嵌套键）"""
             cur = r
             for seg in path.split("."):
                 if not isinstance(cur, dict):
@@ -243,6 +253,7 @@ def norm_rows(rows, normalize):
 
 
 def _codes(events):
+    """提取事件列表的 code 序列（feedback 断言用）"""
     return [e.get("code") for e in events]
 
 
@@ -304,70 +315,71 @@ async def run_step(h, step):
 
 
 def _set_flag(name, value):
+    """按名切运行时开关（op=set_flag 用，目前仅支持 require_context）"""
     if name == "require_context":
         store.set_require_context(value)
     else:
         raise RuntimeError(f"未知开关 {name}")
 
 
-async def assert_step(h, step, oracle_rows):
-    """返回 (ok, message)。is_sql 由 h.backend 判定；oracle_rows 来自 mongo 相同步骤。"""
-    expect = step.get("expect") or {}
-    if not expect.get("kind"):
-        return True, "no assertion"
-    kind = expect["kind"]
-    is_sql = h.backend in ("mysql", "postgres", "sqlite")
-    policy = step.get("sqlPolicy") or getattr(h, "case_policy", None) or "parity"
-    err = h.error
-    events = h.events
+def _assert_unsupported(is_sql, err, events):
+    """unsupported 断言：mongo 基准支持；SQL 侧显式（err/events 任一非空）即过，静默通过即失败"""
+    if not is_sql:
+        return True, "mongo 基准支持"
+    codes = _codes(events)
+    if err is not None or any(c for c in codes):
+        return (
+            True,
+            f"显式(err={type(err).__name__ if err else None}, events={codes})",
+        )
+    return False, "不可翻译却静默返回了结果（既无错误也无告警）"
 
+
+def _assert_pre(kind, is_sql, err, events, expect):
+    """前置断言：error / feedback / unsupported（不依赖执行结果）。
+
+    命中返回 ``(ok, msg, True)``；非此三类返回 ``(None, None, False)`` 交回主流程。
+    """
     if kind == "error":
         if err is None:
-            return False, "期望抛错但未抛错"
-        return _match_error(err, expect), f"实际错误: {err}"
+            return False, "期望抛错但未抛错", True
+        return _match_error(err, expect), f"实际错误: {err}", True
     if kind == "feedback":
         codes = _codes(events)
         ok = any(c == expect.get("code") for c in codes)
-        return ok, f"事件 codes: {codes}"
+        return ok, f"事件 codes: {codes}", True
     if kind == "unsupported":
-        if not is_sql:
-            return True, "mongo 基准支持"
-        codes = _codes(events)
-        if err is not None or any(c for c in codes):
-            return (
-                True,
-                f"显式(err={type(err).__name__ if err else None}, events={codes})",
-            )
-        return False, "不可翻译却静默返回了结果（既无错误也无告警）"
+        ok, msg = _assert_unsupported(is_sql, err, events)
+        return ok, msg, True
+    return None, None, False
 
-    if kind == "run":
-        # run 文档断言：run_workflow 统一契约不抛错；error 键显式存在时严格相等
-        # （含 null——no-error-masking §二：成功态 error 必须为 null 的正向断言）
-        if err is not None:
-            return False, f"run_workflow 不应抛错（统一契约），实际: {err}"
-        r = h.result or {}
-        if r.get("status") != expect.get("status"):
-            return False, (
-                f"status={r.get('status')} 期望 {expect.get('status')}"
-                f"（error={r.get('error')!r}）"
-            )
-        if "error" in expect and r.get("error") != expect["error"]:
-            return False, f"error={r.get('error')!r} 期望 {expect['error']!r}"
-        if "stepIndex" in expect and r.get("stepIndex") != expect["stepIndex"]:
-            return False, f"stepIndex={r.get('stepIndex')} 期望 {expect['stepIndex']}"
-        states = [st.get("state") for st in r.get("steps") or []]
-        if "stepStates" in expect and states != expect["stepStates"]:
-            return False, f"stepStates={states} 期望 {expect['stepStates']}"
-        return True, f"run={r.get('status')} states={states}"
 
+def _assert_run(h, expect, err):
+    """run 文档断言：run_workflow 统一契约不抛错；error 键显式存在时严格相等
+    （含 null——no-error-masking §二：成功态 error 必须为 null 的正向断言）"""
     if err is not None:
-        if is_sql and policy == "explicit-or-parity":
-            return True, f"SQL 显式报错（{type(err).__name__}）可接受"
-        return False, f"执行报错: {err}"
+        return False, f"run_workflow 不应抛错（统一契约），实际: {err}"
+    r = h.result or {}
+    if r.get("status") != expect.get("status"):
+        return False, (
+            f"status={r.get('status')} 期望 {expect.get('status')}"
+            f"（error={r.get('error')!r}）"
+        )
+    if "error" in expect and r.get("error") != expect["error"]:
+        return False, f"error={r.get('error')!r} 期望 {expect['error']!r}"
+    if "stepIndex" in expect and r.get("stepIndex") != expect["stepIndex"]:
+        return False, f"stepIndex={r.get('stepIndex')} 期望 {expect['stepIndex']}"
+    states = [st.get("state") for st in r.get("steps") or []]
+    if "stepStates" in expect and states != expect["stepStates"]:
+        return False, f"stepStates={states} 期望 {expect['stepStates']}"
+    return True, f"run={r.get('status')} states={states}"
 
-    if kind == "raw":
-        fn = getattr(checks, expect["fn"])
-        return await fn(h, expect)
+
+def _assert_result(h, kind, expect):
+    """简单结果断言：count / exists / inserted / updated / removed（只看 h.result 单值）。
+
+    未命中任一类返回 ``(None, None)`` 交回主流程。
+    """
     if kind == "count":
         return h.result == expect.get(
             "value"
@@ -392,28 +404,81 @@ async def assert_step(h, step, oracle_rows):
             (h.result or {}).get("deletedCount") == expect.get("deletedCount")
             and (h.result or {}).get("archivedCount") == expect.get("archivedCount")
         ), f"remove 结果: {h.result}"
+    return None, None
+
+
+def _case_status(steps_out):
+    """用例三态：任一步 fail → fail；否则任一步未验证(``ok is None``) → skip；否则 pass。
+
+    ``skip`` 不等于通过 —— 它表示该用例依赖 mongo oracle 而基准不可达，无法判定；
+    报告与 pytest 判定都把「未验证」单列，不并入通过数（禁静默放行）。
+    """
+    if any(s["ok"] is False for s in steps_out):
+        return "fail"
+    if any(s["ok"] is None for s in steps_out):
+        return "skip"
+    return "pass"
+
+
+def _assert_rows(h, expect, oracle_rows, is_sql):
+    """行集断言：期望行集缺省时回落 mongo oracle（SQL 侧无 oracle 时返回三态 ``None``=未验证）"""
+    expected = expect.get("rows")
+    if expected is None:
+        expected = oracle_rows
+        if expected is None and is_sql:
+            # 三态：None = 无法判定（基准不可达），不计失败、也不冒充通过
+            return None, "缺少期望行集且 mongo oracle 不可达 → 未验证（不计失败）"
+    if expected is None and not is_sql:
+        return True, "mongo 基准（无显式期望，仅作 oracle）"
+    act = norm_rows(h.result, expect.get("normalize"))
+    exp = norm_rows(expected, expect.get("normalize"))
+    if act == exp:
+        return True, f"{len(act)} 行"
+    return (
+        False,
+        f"行集不一致\n  实际: {json.dumps(act, ensure_ascii=False, default=str)}\n  期望: {json.dumps(exp, ensure_ascii=False, default=str)}",
+    )
+
+
+async def assert_step(h, step, oracle_rows):
+    """返回 (ok, message)。is_sql 由 h.backend 判定；oracle_rows 来自 mongo 相同步骤。"""
+    expect = step.get("expect") or {}
+    if not expect.get("kind"):
+        return True, "no assertion"
+    kind = expect["kind"]
+    is_sql = h.backend in ("mysql", "postgres", "sqlite")
+    policy = step.get("sqlPolicy") or getattr(h, "case_policy", None) or "parity"
+    err = h.error
+    events = h.events
+
+    ok, msg, handled = _assert_pre(kind, is_sql, err, events, expect)
+    if handled:
+        return ok, msg
+
+    if kind == "run":
+        return _assert_run(h, expect, err)
+
+    if err is not None:
+        if is_sql and policy == "explicit-or-parity":
+            return True, f"SQL 显式报错（{type(err).__name__}）可接受"
+        return False, f"执行报错: {err}"
+
+    if kind == "raw":
+        fn = getattr(checks, expect["fn"])
+        return await fn(h, expect)
+
+    ok, msg = _assert_result(h, kind, expect)
+    if ok is not None:
+        return ok, msg
 
     if kind == "rows":
-        expected = expect.get("rows")
-        if expected is None:
-            expected = oracle_rows
-            if expected is None and is_sql:
-                return False, "缺少期望行集且无 mongo oracle"
-        if expected is None and not is_sql:
-            return True, "mongo 基准（无显式期望，仅作 oracle）"
-        act = norm_rows(h.result, expect.get("normalize"))
-        exp = norm_rows(expected, expect.get("normalize"))
-        if act == exp:
-            return True, f"{len(act)} 行"
-        return (
-            False,
-            f"行集不一致\n  实际: {json.dumps(act, ensure_ascii=False, default=str)}\n  期望: {json.dumps(exp, ensure_ascii=False, default=str)}",
-        )
+        return _assert_rows(h, expect, oracle_rows, is_sql)
 
     return False, f"未知断言 kind={kind}"
 
 
 def _match_error(err, expect):
+    """校验实际错误是否匹配期望：PermissionError 按 code/status 判，其余查 code 是否在消息里"""
     msg = str(err)
     code = expect.get("code")
     if code:
@@ -435,6 +500,7 @@ async def run_backend(kind, oracle=None):
 
 
 async def _run_backend_inner(kind, oracle):
+    """单后端执行体：连库建索引、注册 schema，逐 case reset→set_context→steps→断言，mongo 顺带产出 oracle"""
     h.events_all.clear()
     driver, conn = await setup_backend(kind)
     if driver is None:
@@ -527,7 +593,7 @@ async def _run_backend_inner(kind, oracle):
                     "id": case["id"],
                     "backend": kind,
                     "group": case.get("group"),
-                    "status": "pass" if all(s["ok"] for s in steps_out) else "fail",
+                    "status": _case_status(steps_out),
                     "steps": steps_out,
                 }
             )
@@ -542,6 +608,7 @@ async def _run_backend_inner(kind, oracle):
 
 
 async def teardown(kind, driver):
+    """按后端类型关闭连接/驱动，失败静默（收尾不干扰结果）"""
     try:
         if kind == "mongodb":
             await driver.client.close()
@@ -564,6 +631,7 @@ fb.set_sink(h.events_all.append)
 
 
 async def main():
+    """命令行入口：跑指定后端全部用例，结果写 --out JSON，控制台打印通过数"""
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend", required=True)
     ap.add_argument("--out", required=True)
