@@ -1613,6 +1613,7 @@ $env:MYSQL_URI='mysql://user:pass@host:3306/db'; $env:PG_URI='postgres://user:pa
 
 - [`nodejs-store`](https://github.com/coenddt/nodejs-store)（[Gitee](https://gitee.com/coenddt/nodejs-store)）—— Node.js 孪生版（npm `nodejs-store`，camelCase API）。
 - [`rust-store`](https://github.com/coenddt/rust-store)（[Gitee](https://gitee.com/coenddt/rust-store)）—— 共享的 Rust 核心及其 `rust-store-node` / `rust-store-py` 绑定。
+- [`storepy-realtime`](realtime/README.md) —— 同仓独立发布的实时通信扩展：进程内主题总线、SSE 与 WebSocket。
 - `text-to-query` —— 把自然语言问题转换为该数据层的 GQL + params 的技能。
 
 ## 框架使用契约
